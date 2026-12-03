@@ -34,7 +34,8 @@ compute_isotwas(
   joinet_nfolds_int = 10,
   sgl_nlambda = 20,
   shared_folds = TRUE,
-  folds = NULL
+  folds = NULL,
+  univariate_methods = c("enet", "blup", "susie")
 )
 }
 \arguments{
@@ -70,7 +71,8 @@ Details).}
   \item "mtlasso": Multi-task lasso (L21 regularization)
   \item "stacking": Super learner stacking of multiple methods
   \item "graph_reg": Graph-regularized regression (requires similarity_matrix)
-  \item "univariate": Best of univariate elastic net, BLUP, SuSiE
+  \item "univariate": Best of the univariate methods named in
+    \code{univariate_methods} (by default elastic net, BLUP and SuSiE)
 }}
 
 \item{similarity_matrix}{matrix, optional similarity matrix for graph_reg method.
@@ -118,12 +120,20 @@ returnTrain = TRUE). FALSE lets each method draw its own, as before.}
 \item{folds}{optional folds to use instead: a list with one vector of
 training-row indices per fold, or a vector of fold labels 1..K, one per
 sample. They override nfolds and shared_folds.}
+
+\item{univariate_methods}{character, the univariate methods the
+"univariate" method chooses among for each transcript: one or more of
+'enet' (\code{univariate_elasticnet}), 'blup' (\code{univariate_blup})
+and 'susie' (\code{univariate_susie}). The default is all three. Also
+applies to a single transcript, which is fitted by the univariate
+methods only.}
 }
 \value{
 an isotwas_result. Its \code{comparison} table holds each method's
   cross-validated R-squared as the method reported it. Selection scores a
   model that selected no SNPs as described in Details, so a method can show
   the highest R-squared in \code{comparison} without being selected.
+  \code{univariate_methods} records the univariate fitters used.
 }
 \description{
 The function runs multivariate regression models for a set of transcripts

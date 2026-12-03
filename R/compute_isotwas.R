@@ -23,7 +23,8 @@
 #'     \item "mtlasso": Multi-task lasso (L21 regularization)
 #'     \item "stacking": Super learner stacking of multiple methods
 #'     \item "graph_reg": Graph-regularized regression (requires similarity_matrix)
-#'     \item "univariate": Best of univariate elastic net, BLUP, SuSiE
+#'     \item "univariate": Best of the univariate methods named in
+#'       \code{univariate_methods} (by default elastic net, BLUP and SuSiE)
 #'   }
 #' @param similarity_matrix matrix, optional similarity matrix for graph_reg method.
 #'   Can be created using \code{\link{similarity_from_gtf}} or
@@ -55,6 +56,12 @@
 #' @param folds optional folds to use instead: a list with one vector of
 #'   training-row indices per fold, or a vector of fold labels 1..K, one per
 #'   sample. They override nfolds and shared_folds.
+#' @param univariate_methods character, the univariate methods the
+#'   "univariate" method chooses among for each transcript: one or more of
+#'   'enet' (\code{univariate_elasticnet}), 'blup' (\code{univariate_blup})
+#'   and 'susie' (\code{univariate_susie}). The default is all three. Also
+#'   applies to a single transcript, which is fitted by the univariate
+#'   methods only.
 #'
 #' @importFrom glmnet glmnet
 #' @importFrom glmnet cv.glmnet
@@ -123,6 +130,7 @@
 #'   cross-validated R-squared as the method reported it. Selection scores a
 #'   model that selected no SNPs as described in Details, so a method can show
 #'   the highest R-squared in \code{comparison} without being selected.
+#'   \code{univariate_methods} records the univariate fitters used.
 #'
 #'
 #' @export
@@ -162,7 +170,8 @@ compute_isotwas <- function(X,
                             joinet_nfolds_int = 10,
                             sgl_nlambda = 20,
                             shared_folds = TRUE,
-                            folds = NULL) {
+                            folds = NULL,
+                            univariate_methods = c('enet', 'blup', 'susie')) {
 
   # Start timing
   start_time <- Sys.time()
@@ -234,6 +243,16 @@ compute_isotwas <- function(X,
       (length(gene_exp) != N || !all(is.finite(gene_exp)))) {
     stop("gene_exp must have one finite value per sample (N=", N, ")")
   }
+
+  # Check univariate_methods
+  univariate_all <- c('enet', 'blup', 'susie')
+  if (!is.character(univariate_methods) || length(univariate_methods) == 0 ||
+      anyNA(univariate_methods) ||
+      !all(univariate_methods %in% univariate_all)) {
+    stop("univariate_methods must name one or more of: ",
+         paste(univariate_all, collapse = ", "))
+  }
+  univariate_methods <- intersect(univariate_all, univariate_methods)
 
   r2_scale <- match.arg(r2_scale)
   legacy <- identical(r2_scale, 'legacy')
@@ -371,7 +390,9 @@ compute_isotwas <- function(X,
   if (verbose) {
     message("\nMethods to run (", n_methods, "):")
     for (m in method) {
-      message("  - ", m)
+      message("  - ", m,
+              if (m == 'univariate')
+                paste0(" (", paste(univariate_methods, collapse = ", "), ")"))
     }
     message("")
   }
@@ -655,47 +676,52 @@ compute_isotwas <- function(X,
   # --- UNIVARIATE ---
   if ('univariate' %in% method) {
     uni_mod <- run_method("Univariate ensemble (univariate)", function() {
-      uni_enet <- univariate_elasticnet(X = X,
-                                        Y = Y,
-                                        Omega = omega_list$icov[[omega_nlambda]],
-                                        family = family,
-                                        scale = scale,
-                                        alpha = alpha,
-                                        nfolds = nfolds,
-                                        verbose = FALSE,
-                                        par = par,
-                                        n.cores = n.cores,
-                                        tx_names = tx_names,
-                                        seed = seed,
-                                        folds = cv_folds)
+      Omega_uni <- omega_list$icov[[omega_nlambda]]
+      uni_fits <- list()
+      if ('enet' %in% univariate_methods) {
+        uni_fits$enet <- univariate_elasticnet(X = X,
+                                               Y = Y,
+                                               Omega = Omega_uni,
+                                               family = family,
+                                               scale = scale,
+                                               alpha = alpha,
+                                               nfolds = nfolds,
+                                               verbose = FALSE,
+                                               par = par,
+                                               n.cores = n.cores,
+                                               tx_names = tx_names,
+                                               seed = seed,
+                                               folds = cv_folds)
+      }
+      if ('blup' %in% univariate_methods) {
+        uni_fits$blup <- univariate_blup(X = X,
+                                         Y = Y,
+                                         Omega = Omega_uni,
+                                         scale = scale,
+                                         nfolds = nfolds,
+                                         verbose = FALSE,
+                                         par = par,
+                                         n.cores = n.cores,
+                                         tx_names = tx_names,
+                                         seed = seed,
+                                         folds = cv_folds)
+      }
+      if ('susie' %in% univariate_methods) {
+        uni_fits$susie <- univariate_susie(X = X,
+                                           Y = Y,
+                                           Omega = Omega_uni,
+                                           scale = scale,
+                                           alpha = alpha,
+                                           nfolds = nfolds,
+                                           verbose = FALSE,
+                                           par = par,
+                                           n.cores = n.cores,
+                                           tx_names = tx_names,
+                                           seed = seed,
+                                           folds = cv_folds)
+      }
 
-      uni_blup <- univariate_blup(X = X,
-                                  Y = Y,
-                                  Omega = omega_list$icov[[omega_nlambda]],
-                                  scale = scale,
-                                  nfolds = nfolds,
-                                  verbose = FALSE,
-                                  par = par,
-                                  n.cores = n.cores,
-                                  tx_names = tx_names,
-                                  seed = seed,
-                                  folds = cv_folds)
-
-      uni_susie <- univariate_susie(X = X,
-                                    Y = Y,
-                                    Omega = omega_list$icov[[omega_nlambda]],
-                                    scale = scale,
-                                    alpha = alpha,
-                                    nfolds = nfolds,
-                                    verbose = FALSE,
-                                    par = par,
-                                    n.cores = n.cores,
-                                    tx_names = tx_names,
-                                    seed = seed,
-                                    folds = cv_folds)
-
-      get_best(list(uni_enet, uni_blup, uni_susie), G = G,
-               empty_r2 = empty_r2)
+      get_best(unname(uni_fits), G = G, empty_r2 = empty_r2)
     })
     if (!is.null(uni_mod)) {
       all_models <- rlist::list.append(all_models, uni_mod)
@@ -774,6 +800,9 @@ compute_isotwas <- function(X,
                                 stringsAsFactors = FALSE),
     seed = seed
   )
+  # Which fitters the univariate method chose among; a transcript's leaf label
+  # alone cannot show that one was left out
+  result$univariate_methods <- univariate_methods
 
   # ============================================================================
   # FINAL SUMMARY

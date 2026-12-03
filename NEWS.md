@@ -349,6 +349,13 @@ genes).
 
 ## New features
 
+* `compute_isotwas()` gains `univariate_methods`, the univariate fitters
+  that the `"univariate"` method selects among for each transcript: any of
+  `'enet'`, `'blup'` and `'susie'`. The default is all three, as before, so
+  existing results reproduce. A single transcript, which is fitted by the
+  univariate methods only, uses the same set. Leaving a fitter out also
+  saves its fitting time.
+
 * `compute_omega()` gains `method = 'residuals'`, which runs the graphical
   lasso on the within-sample deviations of `Y.rep` rather than on the fitted
   values of a fixed-effect fit on `id`. The existing `'replicates'` computes
