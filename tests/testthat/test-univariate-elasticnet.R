@@ -41,26 +41,29 @@ test_that("the parallel branch returns the same shape as the serial one", {
 
 test_that("parallel and serial differ at the same seed, by design", {
 
-    # Not a defect. The serial path draws its CV folds from one stream in
-    # column order; the parallel path gives each column its own seed, derived
-    # from `seed`, so that a run does not depend on how many cores it got.
-    # Both are reproducible; they are not the same partition.
+    # Not a defect. Without given folds, the serial path draws each column's
+    # tuning folds from one stream in column order; the parallel path gives
+    # each column its own seed, derived from `seed`, so that a run does not
+    # depend on how many cores it got. Both are reproducible; they are not the
+    # same partition. The nested scoring draws one set of outer folds, so
+    # the R2 it reports agree.
     skip_if_not_installed("glmnet")
     skip_on_os("windows")
 
     d <- withr::with_seed(32, mk_xy(n = 60, p = 20, q = 2))
 
-    ser <- univariate_elasticnet(X = d$X, Y = d$Y, Omega = NULL,
-                                 nfolds = 3, verbose = FALSE,
-                                 par = FALSE, seed = 7)
-    par <- univariate_elasticnet(X = d$X, Y = d$Y, Omega = NULL,
-                                 nfolds = 3, verbose = FALSE,
-                                 par = TRUE, n.cores = 2, seed = 7)
+    fit <- function(par, nested) {
+        run <- function() {
+            univariate_elasticnet(X = d$X, Y = d$Y, Omega = NULL,
+                                  nfolds = 3, verbose = FALSE, par = par,
+                                  n.cores = if (par) 2 else NULL, seed = 7)
+        }
+        m <- if (nested) run() else .unnested(run())
+        vapply(m$transcripts, `[[`, numeric(1), "r2")
+    }
 
-    r2_ser <- vapply(ser$transcripts, `[[`, numeric(1), "r2")
-    r2_par <- vapply(par$transcripts, `[[`, numeric(1), "r2")
-
-    expect_false(isTRUE(all.equal(r2_ser, r2_par)))
+    expect_false(isTRUE(all.equal(fit(FALSE, FALSE), fit(TRUE, FALSE))))
+    expect_equal(fit(FALSE, TRUE), fit(TRUE, TRUE))
 })
 
 test_that("transcript names come through from the columns of Y", {

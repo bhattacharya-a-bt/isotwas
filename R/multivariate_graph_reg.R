@@ -45,6 +45,10 @@
 #'   training-row indices per fold, or a vector of fold labels 1..K, one per
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
+#' @details The cross-validated R-squared comes from nested cross-validation:
+#'   each fold chooses lambda1 and lambda_graph by cross-validation within its
+#'   own training samples, and predicts its held-out samples with that fit. The
+#'   weights are the fit to all samples.
 #' @return isotwas_model object containing:
 #'   \itemize{
 #'     \item transcripts: list of transcript_model objects
@@ -287,34 +291,52 @@ multivariate_graph_reg <- function(X,
     B_final <- B_final / X_sds
   }
 
-  # Get CV predictions for R² calculation
-  run_final_fold <- function(fold_idx) {
-    train_idx <- cv_folds[[fold_idx]]
-    test_idx <- setdiff(1:n, train_idx)
-
-    X_test <- X_scaled[test_idx, , drop = FALSE]
-
-    cd <- .cd_data(X_scaled, Y_centered, train_idx, G_full, XtY_full)
-    B_fold <- graph_fit(cd, best_lambda1, best_lambda_graph, NULL,
-                        max_iter = 500, tol = 1e-4)
-    list(test_idx = test_idx, preds = .xb_sparse(X_test, B_fold))
-  }
-
-  if (par && !is.null(n.cores) && n.cores > 1) {
-    fold_results <- .mclapply_seeded(1:nfolds, run_final_fold,
-                                     mc.cores = min(n.cores, nfolds),
-                                     seed = seed)
+  nested <- .nesting_on()
+  if (nested) {
+    # lambda1 and lambda_graph chosen on each fold's training samples (see
+    # nested_cv.R)
+    refit <- function(X_tr, Y_tr, foldid, s) {
+      multivariate_graph_reg(X_tr, Y_tr, similarity_matrix = similarity_matrix,
+                             lambda1 = lambda1, lambda_graph = lambda_graph,
+                             alpha = alpha, nlambda = nlambda,
+                             nlambda_graph = nlambda_graph,
+                             lambda_graph_seq = lambda_graph_seq,
+                             normalize_laplacian = normalize_laplacian,
+                             standardize = standardize, seed = s,
+                             r2_method = r2_method, folds = foldid)$coef
+    }
+    final_preds <- .nested_cv_pred(X, Y, cv_folds, refit, seed,
+                                   par = par, n.cores = n.cores)
   } else {
-    fold_results <- lapply(1:nfolds, run_final_fold)
-  }
+    # Get CV predictions for R² calculation
+    run_final_fold <- function(fold_idx) {
+      train_idx <- cv_folds[[fold_idx]]
+      test_idx <- setdiff(1:n, train_idx)
 
-  cv_preds <- matrix(0, nrow = n, ncol = q)
-  for (fr in fold_results) {
-    cv_preds[fr$test_idx, ] <- fr$preds
-  }
+      X_test <- X_scaled[test_idx, , drop = FALSE]
 
-  # Add back means
-  final_preds <- cv_preds + matrix(Y_means, nrow = n, ncol = q, byrow = TRUE)
+      cd <- .cd_data(X_scaled, Y_centered, train_idx, G_full, XtY_full)
+      B_fold <- graph_fit(cd, best_lambda1, best_lambda_graph, NULL,
+                          max_iter = 500, tol = 1e-4)
+      list(test_idx = test_idx, preds = .xb_sparse(X_test, B_fold))
+    }
+
+    if (par && !is.null(n.cores) && n.cores > 1) {
+      fold_results <- .mclapply_seeded(1:nfolds, run_final_fold,
+                                       mc.cores = min(n.cores, nfolds),
+                                       seed = seed)
+    } else {
+      fold_results <- lapply(1:nfolds, run_final_fold)
+    }
+
+    cv_preds <- matrix(0, nrow = n, ncol = q)
+    for (fr in fold_results) {
+      cv_preds[fr$test_idx, ] <- fr$preds
+    }
+
+    # Add back means
+    final_preds <- cv_preds + matrix(Y_means, nrow = n, ncol = q, byrow = TRUE)
+  }
 
   # Compute R² and p-values
   r2_vec <- numeric(q)
@@ -356,6 +378,7 @@ multivariate_graph_reg <- function(X,
   )
 
   # Add graph-reg specific info
+  result$coef <- matrix(B_final, p, q, dimnames = list(snp_names, tx_names))
   result$best_lambda1 <- best_lambda1
   result$best_lambda_graph <- best_lambda_graph
   result$alpha <- alpha
@@ -367,6 +390,7 @@ multivariate_graph_reg <- function(X,
     result$lambda_graph_seq <- lambda_graph_seq
   }
 
+  result$nested_cv <- nested
   result <- .drop_null_fits(result, Y)
 
   return(result)

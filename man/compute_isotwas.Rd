@@ -133,7 +133,8 @@ an isotwas_result. Its \code{comparison} table holds each method's
   cross-validated R-squared as the method reported it. Selection scores a
   model that selected no SNPs as described in Details, so a method can show
   the highest R-squared in \code{comparison} without being selected.
-  \code{univariate_methods} records the univariate fitters used.
+  \code{univariate_methods} records the univariate fitters used, and
+  \code{nested_cv} that the scores are nested.
 }
 \description{
 The function runs multivariate regression models for a set of transcripts
@@ -148,6 +149,13 @@ fitting functions). A prediction that is constant or not positively
 correlated with expression scores 0 and its model is emptied. A model that
 selected no SNPs scores -Inf, and a transcript for which every model is
 empty is labelled NA.
+
+The cross-validated predictions are nested: in each fold, a method's
+tuning (its penalties and alpha, spls's K and eta, mrce_lasso's lambda and
+Omega, the stacking weights) is chosen by cross-validation within the
+fold's training samples, and that fit predicts the held-out samples. The
+weights are the fit to all samples. The Omegas that mrce_lasso chooses
+among are estimated once, from all samples' expression.
 
 \code{r2_scale = 'legacy'} reproduces the scoring rules of earlier
 versions. mrce_lasso, sgl, mtlasso, stacking and graph_reg score the

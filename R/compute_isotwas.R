@@ -80,6 +80,13 @@
 #' selected no SNPs scores -Inf, and a transcript for which every model is
 #' empty is labelled NA.
 #'
+#' The cross-validated predictions are nested: in each fold, a method's
+#' tuning (its penalties and alpha, spls's K and eta, mrce_lasso's lambda and
+#' Omega, the stacking weights) is chosen by cross-validation within the
+#' fold's training samples, and that fit predicts the held-out samples. The
+#' weights are the fit to all samples. The Omegas that mrce_lasso chooses
+#' among are estimated once, from all samples' expression.
+#'
 #' \code{r2_scale = 'legacy'} reproduces the scoring rules of earlier
 #' versions. mrce_lasso, sgl, mtlasso, stacking and graph_reg score the
 #' out-of-sample R-squared 1 - SS_res/SS_tot (\code{r2_method = 'oos'}) and
@@ -130,7 +137,8 @@
 #'   cross-validated R-squared as the method reported it. Selection scores a
 #'   model that selected no SNPs as described in Details, so a method can show
 #'   the highest R-squared in \code{comparison} without being selected.
-#'   \code{univariate_methods} records the univariate fitters used.
+#'   \code{univariate_methods} records the univariate fitters used, and
+#'   \code{nested_cv} that the scores are nested.
 #'
 #'
 #' @export
@@ -243,6 +251,10 @@ compute_isotwas <- function(X,
       (length(gene_exp) != N || !all(is.finite(gene_exp)))) {
     stop("gene_exp must have one finite value per sample (N=", N, ")")
   }
+
+  # Always TRUE for callers; FALSE only under .unnested(), as the tests use
+  # to reproduce the earlier scoring
+  nested <- .nesting_on()
 
   # Check univariate_methods
   univariate_all <- c('enet', 'blup', 'susie')
@@ -499,39 +511,78 @@ compute_isotwas <- function(X,
   # --- MRCE LASSO ---
   if ('mrce_lasso' %in% method) {
     mrce_mod <- run_method("MRCE Lasso (mrce_lasso)", function() {
-      # The folds and cross-products are the same for every Omega
-      mrce_cache <- .mrce_fold_cache(X, Y, nfolds, seed, cv_folds)
-      run_mrce_omega <- function(omega_idx) {
-        compute_mrce(X = X,
-                     Y = Y,
-                     lambda = NULL,
-                     nlambda = predict_nlambda,
-                     Omega = omega_list$icov[[omega_idx]],
-                     nfolds = nfolds,
-                     tol.in = tol.in,
-                     maxit.in = maxit.in,
-                     verbose = FALSE,
-                     seed = seed,
-                     parallel = FALSE,
-                     n.cores = 1,
-                     r2_method = r2_method,
-                     floor_r2 = floor_r2,
-                     fold_cache = mrce_cache,
-                     folds = cv_folds)
+      # One fit per Omega, on the given rows and folds; the folds and
+      # cross-products are the same for every Omega. Serves the fit to all
+      # samples and, under nesting, each fold's refit.
+      fit_omegas <- function(Xs, Ys, folds_s, seed_s, parallel) {
+        cache <- .mrce_fold_cache(Xs, Ys, nfolds, seed_s, folds_s)
+        run_omega <- function(omega_idx) {
+          .unnested(compute_mrce(X = Xs,
+                                 Y = Ys,
+                                 lambda = NULL,
+                                 nlambda = predict_nlambda,
+                                 Omega = omega_list$icov[[omega_idx]],
+                                 nfolds = nfolds,
+                                 tol.in = tol.in,
+                                 maxit.in = maxit.in,
+                                 verbose = FALSE,
+                                 seed = seed_s,
+                                 parallel = FALSE,
+                                 n.cores = 1,
+                                 r2_method = r2_method,
+                                 floor_r2 = floor_r2,
+                                 fold_cache = cache,
+                                 folds = folds_s))
+        }
+        if (parallel && !is.null(n.cores) && n.cores > 1) {
+          .mclapply_seeded(1:omega_nlambda, run_omega,
+                           mc.cores = min(n.cores, omega_nlambda),
+                           seed = seed_s)
+        } else {
+          lapply(1:omega_nlambda, run_omega)
+        }
       }
 
-      if (par && !is.null(n.cores) && n.cores > 1) {
-        mrce_lasso_list <- .mclapply_seeded(
-          1:omega_nlambda,
-          run_mrce_omega,
-          mc.cores = min(n.cores, omega_nlambda),
-          seed = seed
-        )
+      mrce_lasso_list <- fit_omegas(X, Y, cv_folds, seed, par)
+      if (!nested) {
+        mrce_best <- get_best(mrce_lasso_list, G = G, empty_r2 = empty_r2)
       } else {
-        mrce_lasso_list <- lapply(1:omega_nlambda, run_mrce_omega)
+        # Each Omega's fit as its tuning chose it, before .drop_null_fits():
+        # the weights and cross-validated R2 at its lambda. Under nesting the
+        # fit to all samples and each fold's refit choose among these by the
+        # same rule (get_best), and the chosen fit is judged once, on the
+        # nested predictions, as every other method's is.
+        undropped <- function(f) {
+          r2 <- f$cv_r2[, match(f$best_lambda, f$lambda)]
+          for (j in seq_along(f$transcripts)) {
+            w <- tibble::tibble(SNP = rownames(f$coef), Weight = f$coef[, j])
+            f$transcripts[[j]]$weights <- w[w$Weight != 0, ]
+            f$transcripts[[j]]$r2 <- r2[j]
+          }
+          f
+        }
+        mrce_best <- get_best(lapply(mrce_lasso_list, undropped), G = G,
+                              empty_r2 = empty_r2)
+        # lambda and each transcript's Omega chosen together on each fold's
+        # training samples (see nested_cv.R). The Omegas themselves are
+        # estimated once, from all samples' expression.
+        refit <- function(X_tr, Y_tr, foldid, s) {
+          fits <- lapply(fit_omegas(X_tr, Y_tr, foldid, s, FALSE), undropped)
+          scores <- get_best(fits, G = G, empty_r2 = empty_r2)$r2_comparison
+          vapply(seq_len(G), function(j) {
+            if (!any(is.finite(scores[j, ]))) return(numeric(ncol(X_tr)))
+            fits[[which.max(scores[j, ])]]$coef[, j]
+          }, numeric(ncol(X_tr)))
+        }
+        train <- if (is.null(cv_folds)) .isotwas_folds(N, nfolds, seed)$train
+                 else cv_folds$train
+        mrce_best <- .nest_cv(mrce_best, X, Y, train, refit, seed,
+                              r2_method = r2_method, floor_r2 = floor_r2,
+                              par = par, n.cores = n.cores)
+        mrce_best <- .drop_null_fits(mrce_best, Y)
+        mrce_best$best_methods$r2 <- mrce_best$summary$r2
       }
-
-      get_best(mrce_lasso_list, G = G, empty_r2 = empty_r2)
+      mrce_best
     })
     if (!is.null(mrce_mod)) {
       all_models <- rlist::list.append(all_models, mrce_mod)
@@ -803,6 +854,7 @@ compute_isotwas <- function(X,
   # Which fitters the univariate method chose among; a transcript's leaf label
   # alone cannot show that one was left out
   result$univariate_methods <- univariate_methods
+  result$nested_cv <- nested
 
   # ============================================================================
   # FINAL SUMMARY

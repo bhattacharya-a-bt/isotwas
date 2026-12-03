@@ -45,3 +45,9 @@ spls models
 The function trains multivariate spls for all
 isoform transcripts jointly
 }
+\details{
+The cross-validated R-squared comes from nested cross-validation:
+  each fold chooses K (at most 3) and eta by cross-validation within its own
+  training samples, and predicts its held-out samples with that fit. The
+  weights are the fit to all samples.
+}

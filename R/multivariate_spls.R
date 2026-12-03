@@ -16,6 +16,11 @@
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
 #'
+#' @details The cross-validated R-squared comes from nested cross-validation:
+#'   each fold chooses K (at most 3) and eta by cross-validation within its own
+#'   training samples, and predicts its held-out samples with that fit. The
+#'   weights are the fit to all samples.
+#'
 #' @return spls models
 #'
 #' @importFrom spls cv.spls
@@ -77,41 +82,56 @@ multivariate_spls <- function(X,
                         eta = opt_model$eta.opt)
   coef_mat = model_out$betahat
 
-  # Define fold worker function
-  run_fold <- function(tr) {
-    Y.tr = Ym[train.folds[[tr]], , drop = FALSE]
-    X.tr = X[train.folds[[tr]],]
-    test_idx = setdiff(1:nrow(Y), train.folds[[tr]])
-    X.test = X[test_idx,]
-    www = which(apply(X.tr,2,sd) != 0 &
-                  apply(X.test,2,sd) != 0)
-    X.tr = X.tr[,www]
-    X.test = X.test[,www]
-
-    fit <- .spls_fit(.spls_prep(X.tr, Y.tr),
-                     K = opt_model$K.opt,
-                     eta = opt_model$eta.opt)
-
-    # predict.spls: centre the selected columns of the new data
-    A = fit$A
-    newx = scale(X.test[, A, drop = FALSE], fit$meanx[A], rep(1, length(A)))
-    preds = newx %*% fit$betahat[A, , drop = FALSE] +
-      matrix(1, nrow(newx), 1) %*% fit$mu
-    list(test_idx = test_idx, preds = preds)
-  }
-
-  # Run CV folds (parallel or sequential)
-  if (par && !is.null(n.cores) && n.cores > 1) {
-    fold_results <- .mclapply_seeded(1:nfolds, run_fold,
-                                     mc.cores = min(n.cores, nfolds),
-                                     seed = seed)
+  nested <- .nesting_on()
+  if (nested) {
+    # K and eta chosen on each fold's training samples (see nested_cv.R)
+    refit <- function(X.tr, Y.tr, foldid, s) {
+      set.seed(s)
+      opt <- .cv_spls(x = X.tr, y = Y.tr, fold = max(foldid),
+                      K = seq_len(min(max_K, ncol(X.tr))),
+                      eta = seq(.1,.9,.1), foldid = foldid)
+      .spls_fit(.spls_prep(X.tr, Y.tr), K = opt$K.opt,
+                eta = opt$eta.opt)$betahat
+    }
+    pred = .nested_cv_pred(X, Ym, train.folds, refit, seed,
+                           par = par, n.cores = n.cores)
   } else {
-    fold_results <- lapply(1:nfolds, run_fold)
-  }
+    # Define fold worker function
+    run_fold <- function(tr) {
+      Y.tr = Ym[train.folds[[tr]], , drop = FALSE]
+      X.tr = X[train.folds[[tr]],]
+      test_idx = setdiff(1:nrow(Y), train.folds[[tr]])
+      X.test = X[test_idx,]
+      www = which(apply(X.tr,2,sd) != 0 &
+                    apply(X.test,2,sd) != 0)
+      X.tr = X.tr[,www]
+      X.test = X.test[,www]
 
-  # Aggregate predictions
-  for (fr in fold_results) {
-    pred[fr$test_idx,] <- fr$preds
+      fit <- .spls_fit(.spls_prep(X.tr, Y.tr),
+                       K = opt_model$K.opt,
+                       eta = opt_model$eta.opt)
+
+      # predict.spls: centre the selected columns of the new data
+      A = fit$A
+      newx = scale(X.test[, A, drop = FALSE], fit$meanx[A], rep(1, length(A)))
+      preds = newx %*% fit$betahat[A, , drop = FALSE] +
+        matrix(1, nrow(newx), 1) %*% fit$mu
+      list(test_idx = test_idx, preds = preds)
+    }
+
+    # Run CV folds (parallel or sequential)
+    if (par && !is.null(n.cores) && n.cores > 1) {
+      fold_results <- .mclapply_seeded(1:nfolds, run_fold,
+                                       mc.cores = min(n.cores, nfolds),
+                                       seed = seed)
+    } else {
+      fold_results <- lapply(1:nfolds, run_fold)
+    }
+
+    # Aggregate predictions
+    for (fr in fold_results) {
+      pred[fr$test_idx,] <- fr$preds
+    }
   }
   r2.vec = unlist(sapply(1:ncol(Y),calc.r2,Y,pred)[1,])
   P = sapply(1:ncol(Y),function(x){
@@ -143,7 +163,10 @@ multivariate_spls <- function(X,
     n_samples = nrow(X),
     n_snps = ncol(X)
   )
+  result$coef <- matrix(coef_mat, ncol = ncol(Y),
+                        dimnames = list(colnames(X), colnames(Y)))
 
+  result$nested_cv <- nested
   result <- .drop_null_fits(result, Y)
 
   return(result)

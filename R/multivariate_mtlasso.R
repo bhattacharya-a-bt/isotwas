@@ -47,6 +47,10 @@
 #'   compute_isotwas passes every method the same folds.
 #'   The fast backend uses them both to choose lambda and to score R2; the
 #'   rmtl backend draws its own.
+#' @details The cross-validated R-squared comes from nested cross-validation:
+#'   each fold chooses lambda by cross-validation within its own training
+#'   samples, and predicts its held-out samples with that fit. The weights are
+#'   the fit to all samples.
 #' @return isotwas_model object containing:
 #'   \itemize{
 #'     \item transcripts: list of transcript_model objects with weights, R2,
@@ -129,6 +133,8 @@ multivariate_mtlasso <- function(X,
                           floor_r2 = FALSE, folds = NULL) {
 
   r2_method <- match.arg(r2_method)
+  # as given: each fold's refit draws its own lambda path when NULL
+  lambda_seq_given <- lambda_seq
   set.seed(seed)
   n <- nrow(X)
   p <- ncol(X)
@@ -249,30 +255,45 @@ multivariate_mtlasso <- function(X,
     W_final <- W_final / X_sds
   }
 
-  # Get CV predictions for R² calculation (single pass); given folds
-  # (compute_isotwas's shared ones) are used here too
-  cv_folds <- caret::createFolds(1:n, k = nfolds, returnTrain = TRUE)
-  if (!is.null(folds)) {
-    folds <- .as_folds(folds, n)
-    cv_folds <- folds$train
-    nfolds <- folds$nfolds
+  nested <- .nesting_on()
+  if (nested) {
+    # lambda chosen on each fold's training samples (see nested_cv.R)
+    cv_folds <- if (is.null(folds)) .isotwas_folds(n, nfolds, seed)$train else
+      .as_folds(folds, n)$train
+    refit <- function(X_tr, Y_tr, foldid, s) {
+      .mtlasso_fast(X_tr, Y_tr, lambda = lambda, lambda_seq = lambda_seq_given,
+                    nlambda = nlambda, lambda_min_ratio = lambda_min_ratio,
+                    standardize = standardize, seed = s,
+                    r2_method = r2_method, folds = foldid)$coef
+    }
+    final_preds <- .nested_cv_pred(X, Y, cv_folds, refit, seed,
+                                   par = par, n.cores = n.cores)
+  } else {
+    # Get CV predictions for R² calculation (single pass); given folds
+    # (compute_isotwas's shared ones) are used here too
+    cv_folds <- caret::createFolds(1:n, k = nfolds, returnTrain = TRUE)
+    if (!is.null(folds)) {
+      folds <- .as_folds(folds, n)
+      cv_folds <- folds$train
+      nfolds <- folds$nfolds
+    }
+    cv_preds <- matrix(0, nrow = n, ncol = q)
+
+    for (fold_idx in 1:nfolds) {
+      train_idx <- cv_folds[[fold_idx]]
+      test_idx <- setdiff(1:n, train_idx)
+
+      X_test <- X_scaled[test_idx, , drop = FALSE]
+
+      W_fold <- .cd_solve(.cd_data(X_scaled, Y_centered, train_idx, G_full, XtY_full),
+                          1L, c(best_lambda, 0, 0),
+                          max_iter = 500, tol = 1e-4)
+      cv_preds[test_idx, ] <- .xb_sparse(X_test, W_fold)
+    }
+
+    # Add back means
+    final_preds <- cv_preds + matrix(Y_means, nrow = n, ncol = q, byrow = TRUE)
   }
-  cv_preds <- matrix(0, nrow = n, ncol = q)
-
-  for (fold_idx in 1:nfolds) {
-    train_idx <- cv_folds[[fold_idx]]
-    test_idx <- setdiff(1:n, train_idx)
-
-    X_test <- X_scaled[test_idx, , drop = FALSE]
-
-    W_fold <- .cd_solve(.cd_data(X_scaled, Y_centered, train_idx, G_full, XtY_full),
-                        1L, c(best_lambda, 0, 0),
-                        max_iter = 500, tol = 1e-4)
-    cv_preds[test_idx, ] <- .xb_sparse(X_test, W_fold)
-  }
-
-  # Add back means
-  final_preds <- cv_preds + matrix(Y_means, nrow = n, ncol = q, byrow = TRUE)
 
   # Compute R² and p-values
   r2_vec <- numeric(q)
@@ -314,12 +335,14 @@ multivariate_mtlasso <- function(X,
     n_snps = p
   )
 
+  result$coef <- matrix(W_final, p, q, dimnames = list(snp_names, tx_names))
   result$regularization <- "L21"
   result$best_lambda <- best_lambda
   result$lambda_seq <- lambda_seq
   result$backend <- "fast"
   if (exists("cv_mse")) result$cv_mse <- cv_mse
 
+  result$nested_cv <- nested
   result <- .drop_null_fits(result, Y)
 
   return(result)
@@ -427,6 +450,7 @@ multivariate_mtlasso <- function(X,
                           floor_r2 = FALSE) {
 
   r2_method <- match.arg(r2_method)
+  Lam1_seq_given <- Lam1_seq
   set.seed(seed)
   n <- nrow(X)
   p <- ncol(X)
@@ -487,34 +511,51 @@ multivariate_mtlasso <- function(X,
   W <- final_model$W
   intercepts <- final_model$C
 
-  # CV predictions using RMTL predict (faster than refitting)
-  cv_folds <- caret::createFolds(1:n, k = nfolds, returnTrain = TRUE)
-  cv_preds <- matrix(0, nrow = n, ncol = q)
+  nested <- .nesting_on()
+  if (nested) {
+    # lambda chosen on each fold's training samples (see nested_cv.R)
+    refit <- function(X_tr, Y_tr, foldid, s) {
+      fit <- .mtlasso_rmtl(X_tr, Y_tr, regularization = regularization,
+                           Lam1_seq = Lam1_seq_given, Lam2 = Lam2,
+                           nfolds = max(foldid), seed = s,
+                           r2_method = r2_method)
+      # RMTL predicts with its own intercept C, as predict.MTL does; its
+      # solver stops early, so C can differ from mean(Y) - mean(X) W by
+      # about 1e-2 SD
+      list(coef = fit$coef, intercept = as.numeric(fit$intercepts))
+    }
+    cv_preds <- .nested_cv_pred(X, Y, .isotwas_folds(n, nfolds, seed)$train,
+                                refit, seed, par = par, n.cores = n.cores)
+  } else {
+    # CV predictions: RMTL refitted to each fold at the chosen lambda
+    cv_folds <- caret::createFolds(1:n, k = nfolds, returnTrain = TRUE)
+    cv_preds <- matrix(0, nrow = n, ncol = q)
 
-  if (verbose) cat("Computing CV predictions...\n")
+    if (verbose) cat("Computing CV predictions...\n")
 
-  for (fold_idx in 1:nfolds) {
-    train_idx <- cv_folds[[fold_idx]]
-    test_idx <- setdiff(1:n, train_idx)
+    for (fold_idx in 1:nfolds) {
+      train_idx <- cv_folds[[fold_idx]]
+      test_idx <- setdiff(1:n, train_idx)
 
-    X_train_list <- lapply(1:q, function(i) as.matrix(X[train_idx, , drop = FALSE]))
-    Y_train_list <- lapply(1:q, function(i) Y[train_idx, i])
-    X_test <- X[test_idx, , drop = FALSE]
+      X_train_list <- lapply(1:q, function(i) as.matrix(X[train_idx, , drop = FALSE]))
+      Y_train_list <- lapply(1:q, function(i) Y[train_idx, i])
+      X_test <- X[test_idx, , drop = FALSE]
 
-    fold_model <- tryCatch({
-      RMTL::MTL(
-        X = X_train_list, Y = Y_train_list,
-        type = "Regression",
-        Regularization = regularization,
-        Lam1 = best_lambda,
-        Lam2 = Lam2,
-        opts = list(init = 0, tol = 1e-4, maxIter = 500)
-      )
-    }, error = function(e) NULL)
+      fold_model <- tryCatch({
+        RMTL::MTL(
+          X = X_train_list, Y = Y_train_list,
+          type = "Regression",
+          Regularization = regularization,
+          Lam1 = best_lambda,
+          Lam2 = Lam2,
+          opts = list(init = 0, tol = 1e-4, maxIter = 500)
+        )
+      }, error = function(e) NULL)
 
-    if (!is.null(fold_model)) {
-      cv_preds[test_idx, ] <- as.matrix(X_test) %*% fold_model$W +
-        matrix(fold_model$C, nrow = length(test_idx), ncol = q, byrow = TRUE)
+      if (!is.null(fold_model)) {
+        cv_preds[test_idx, ] <- as.matrix(X_test) %*% fold_model$W +
+          matrix(fold_model$C, nrow = length(test_idx), ncol = q, byrow = TRUE)
+      }
     }
   }
 
@@ -558,12 +599,14 @@ multivariate_mtlasso <- function(X,
     n_snps = p
   )
 
+  result$coef <- matrix(W, p, q, dimnames = list(snp_names, tx_names))
   result$regularization <- regularization
   result$best_lambda <- best_lambda
   result$Lam2 <- Lam2
   result$intercepts <- intercepts
   result$backend <- "rmtl"
 
+  result$nested_cv <- nested
   result <- .drop_null_fits(result, Y)
 
   return(result)

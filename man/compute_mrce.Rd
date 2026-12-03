@@ -71,8 +71,16 @@ compute_isotwas passes every method the same folds.}
 an isotwas_model, with the lambda path in \code{lambda}, the chosen
   value in \code{best_lambda}, and in \code{cv_r2} the cross-validated
   R-squared of each transcript (rows) at each lambda (columns), whose column
-  means chose it
+  means chose it. These are the scores of the tuning; each transcript's
+  \code{r2} is the nested one (see Details).
 }
 \description{
 The function trains multivariate lasso with a given covariance estimate
+}
+\details{
+The cross-validated R-squared comes from nested cross-validation:
+  each fold chooses lambda by cross-validation within its own training
+  samples, and predicts its held-out samples with that fit. The weights are
+  the fit to all samples. Omega is taken as given; compute_isotwas() chooses
+  lambda and Omega together this way.
 }

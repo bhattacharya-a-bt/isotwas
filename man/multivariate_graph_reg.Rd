@@ -101,6 +101,11 @@ with D being the degree matrix (diagonal with row sums of S).
 The graph penalty encourages isoforms with high similarity to have similar
 coefficient vectors across SNPs.
 
+The cross-validated R-squared comes from nested cross-validation:
+  each fold chooses lambda1 and lambda_graph by cross-validation within its
+  own training samples, and predicts its held-out samples with that fit. The
+  weights are the fit to all samples.
+
 
 The similarity matrix encodes prior knowledge about isoform relationships.
 For isoform-level TWAS, this is typically derived from shared exon structure:

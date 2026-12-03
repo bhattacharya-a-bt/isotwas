@@ -101,6 +101,11 @@ The L21 penalty enforces that the same SNPs are selected or excluded across
 all isoforms, which is appropriate when SNPs are expected to have shared
 effects on multiple isoforms of the same gene.
 
+The cross-validated R-squared comes from nested cross-validation:
+  each fold chooses lambda by cross-validation within its own training
+  samples, and predicts its held-out samples with that fit. The weights are
+  the fit to all samples.
+
 
 The L21 regularization solves:
 \deqn{\min_W \frac{1}{2n}||Y - XW||_F^2 + \lambda ||W||_{2,1}}

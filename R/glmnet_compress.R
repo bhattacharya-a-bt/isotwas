@@ -130,8 +130,10 @@ NULL
     Ce <- suppressWarnings(chol(E, pivot = TRUE))
     re <- attr(Ce, "rank")
     if (re < ncol(E)) Ce[-seq_len(re), ] <- 0
-    xs <- sqrt(diag(s$xx) / s$n)
-    xs[xs == 0] <- 1
+    # A SNP constant in these rows can downdate to a variance of about
+    # -1e-16 rather than 0; glmnet leaves a constant column out either way
+    xs <- sqrt(pmax(diag(s$xx), 0) / s$n)
+    xs[!(xs > 1e-8)] <- 1
     R <- C[, order(piv), drop = FALSE]
     colnames(R) <- colnames(s$xx)
     list(n = s$n, p = p, xm = s$xm, ym = s$ym, xs = xs, R = R,

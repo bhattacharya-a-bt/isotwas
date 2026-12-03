@@ -107,6 +107,50 @@ genes).
 
 ## Changes to fitted models
 
+* Every method that tunes something is now scored by nested
+  cross-validation. **This changes the cross-validated R-squared and
+  p-values of published models, and so which method `compute_isotwas()`
+  selects.** The weights do not change, though which fits are emptied for
+  carrying no signal can.
+
+  Each method chose its tuning parameters by cross-validation and was then
+  scored by the predictions of that same cross-validation:
+  `univariate_elasticnet()` and `multivariate_elasticnet()` by glmnet's
+  `lambda.min` (and, for the latter, each transcript's best alpha);
+  `multivariate_sgl()`, `multivariate_mtlasso()` and
+  `multivariate_graph_reg()` by their best penalty on the same folds;
+  `compute_mrce()` and `compute_isotwas()`'s mrce_lasso by the best lambda
+  and Omega; `multivariate_spls()` by K and eta chosen by `cv.spls` on all
+  samples; and `multivariate_stacking()` by base-learner penalties and
+  stacking weights fitted to all samples. The held-out samples thus helped
+  choose the parameters they were predicted with. That biased each
+  method's R-squared upwards, the more so the more it searched, and tilted
+  selection toward those methods.
+
+  Now, for each fold, the method's whole tuning and fitting is rerun on that
+  fold's training samples alone, with inner folds drawn from them, and the
+  fit predicts the held-out samples. All methods use the same inner folds,
+  except mtlasso's RMTL backend, whose `cvMTL()` draws its own. Each fold's
+  intercept is the fit's own: glmnet's, spls's, RMTL's, or for the methods
+  that centre their data, that of the fold's training samples. sgl, mtlasso
+  and graph_reg no longer centre each fold by all samples' means.
+  `multivariate_joinet()` was already nested, and `univariate_blup()` and
+  `univariate_susie()` tune nothing outside their folds. Selection across
+  methods, and among the univariate methods, still takes the best score, and
+  the Omegas mrce_lasso chooses among are still estimated once from all
+  samples. A method called without `folds` draws its outer folds as
+  `compute_isotwas()` draws its shared ones.
+
+  Each tuned method runs about nfolds + 1 times as long. In simulations
+  (300 samples, 150 SNPs, 3 transcripts; 40 genes of pure noise and 40 with
+  3 causal SNPs) with univariate (enet and SuSiE), mtlasso, graph_reg, spls
+  and sgl, the share of pure-noise transcripts whose selected model scored
+  above 0.01 fell from 17.5% to 10%; under noise, mtlasso, sgl and
+  graph_reg no longer won far more often than spls; and `compute_isotwas()`
+  took about five times as long. There is no option to score without
+  nesting; to reproduce scores from earlier versions, install the last
+  commit before this change.
+
 * `univariate_blup()` now uses the standard ridge-BLUP prior, K = I, as in
   `rrBLUP::mixed.solve(y, Z = X, K = diag(m))`. **This changes published
   models.** The old prior, K = X'X / (m - 1) on uncentred dosages, pulled
@@ -265,6 +309,14 @@ genes).
   `lm()`, which makes the step about three times faster.
 
 ## Bug fixes
+
+* The compressed glmnet fits gave a SNP that does not vary within a fold's
+  training samples a variance of about -1e-16 rather than 0, hence a NaN
+  scale, and glmnet stopped ("x has missing values"), failing
+  `univariate_elasticnet()`, `multivariate_elasticnet()` or stacking for
+  that gene. Nested cross-validation draws many more training sets, which
+  makes this more common. Such a SNP is now left out of that fit, as glmnet
+  does on the original rows.
 
 * `compute_isotwas()` with `gene_exp` no longer stops with glmnet's "All used
   predictors have zero variance" (error 7777) when none of the selected
