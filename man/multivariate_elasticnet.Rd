@@ -55,3 +55,9 @@ data frame of elastic net, lasso, and LMM based predictions
 The function trains multivariate elastic net models for all
 isoform transcripts jointly
 }
+\details{
+The cross-validated R-squared comes from nested cross-validation:
+  each fold chooses lambda and each transcript's alpha by cross-validation
+  within its own training samples, and predicts its held-out samples with
+  that fit. The weights are the fit to all samples.
+}

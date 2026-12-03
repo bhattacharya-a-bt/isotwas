@@ -31,6 +31,10 @@
 #'   training-row indices per fold, or a vector of fold labels 1..K, one per
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
+#' @details The cross-validated R-squared comes from nested cross-validation:
+#'   each fold chooses the penalty by cross-validation within its own training
+#'   samples, and predicts its held-out samples with that fit. The weights are
+#'   the fit to all samples.
 #'
 #' @return isotwas_model object
 #'
@@ -161,22 +165,35 @@ multivariate_sgl <- function(X,
     B_final <- B_final / X_sds
   }
 
-  # Get CV predictions at best lambda for R² calculation
-  cv_preds <- matrix(0, nrow = n, ncol = q)
-  for (fold_idx in 1:nfolds) {
-    train_idx <- cv_folds[[fold_idx]]
-    test_idx <- setdiff(1:n, train_idx)
+  nested <- .nesting_on()
+  if (nested) {
+    # The penalty chosen on each fold's training samples (see nested_cv.R)
+    refit <- function(X_tr, Y_tr, foldid, s) {
+      multivariate_sgl(X_tr, Y_tr, alpha = alpha, nlambda = nlambda,
+                       lambda_min_ratio = lambda_min_ratio,
+                       standardize = standardize, seed = s,
+                       r2_method = r2_method, folds = foldid)$coef
+    }
+    final_preds <- .nested_cv_pred(X, Y, cv_folds, refit, seed,
+                                   par = par, n.cores = n.cores)
+  } else {
+    # Get CV predictions at best lambda for R² calculation
+    cv_preds <- matrix(0, nrow = n, ncol = q)
+    for (fold_idx in 1:nfolds) {
+      train_idx <- cv_folds[[fold_idx]]
+      test_idx <- setdiff(1:n, train_idx)
 
-    X_test <- X_scaled[test_idx, , drop = FALSE]
+      X_test <- X_scaled[test_idx, , drop = FALSE]
 
-    B_fold <- .cd_solve(.cd_data(X_scaled, Y_centered, train_idx, G_full, XtY_full),
-                        0L, .sgl_pars(best_lambda, alpha),
-                        max_iter = 500, tol = 1e-4)
-    cv_preds[test_idx, ] <- .xb_sparse(X_test, B_fold)
+      B_fold <- .cd_solve(.cd_data(X_scaled, Y_centered, train_idx, G_full, XtY_full),
+                          0L, .sgl_pars(best_lambda, alpha),
+                          max_iter = 500, tol = 1e-4)
+      cv_preds[test_idx, ] <- .xb_sparse(X_test, B_fold)
+    }
+
+    # Add back means for final predictions
+    final_preds <- cv_preds + matrix(Y_means, nrow = n, ncol = q, byrow = TRUE)
   }
-
-  # Add back means for final predictions
-  final_preds <- cv_preds + matrix(Y_means, nrow = n, ncol = q, byrow = TRUE)
 
   # Compute R² and p-values
   r2_vec <- numeric(q)
@@ -218,11 +235,13 @@ multivariate_sgl <- function(X,
   )
 
   # Add SGL-specific info
+  result$coef <- matrix(B_final, p, q, dimnames = list(snp_names, tx_names))
   result$alpha <- alpha
   result$best_lambda <- best_lambda
   result$cv_mse <- cv_mse
   result$lambda_seq <- lambda_seq
 
+  result$nested_cv <- nested
   result <- .drop_null_fits(result, Y)
 
   return(result)

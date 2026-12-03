@@ -19,6 +19,10 @@
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
 #'   All three alphas then use these folds.
+#' @details The cross-validated R-squared comes from nested cross-validation:
+#'   each fold chooses lambda and each transcript's alpha by cross-validation
+#'   within its own training samples, and predicts its held-out samples with
+#'   that fit. The weights are the fit to all samples.
 #'
 #' @return data frame of elastic net, lasso, and LMM based predictions
 #'
@@ -124,6 +128,8 @@ multivariate_elasticnet <- function(X,
 
     # Build output using isotwas_model class
     transcripts <- list()
+    coef_mat <- matrix(0, ncol(X), ncol(Y),
+                       dimnames = list(colnames(X), colnames(Y)))
     for (i in 1:ncol(Y)){
         tx_name <- colnames(Y)[i]
 
@@ -147,6 +153,7 @@ multivariate_elasticnet <- function(X,
           best_pred <- pred_1[, i]
         }
 
+        coef_mat[, i] <- weights$Weight
         weights <- subset(weights, Weight != 0)
 
         transcripts[[tx_name]] <- create_transcript_model(
@@ -164,6 +171,22 @@ multivariate_elasticnet <- function(X,
       n_samples = nrow(X),
       n_snps = ncol(X)
     )
+    result$coef <- coef_mat
+    nested <- .nesting_on()
+    result$nested_cv <- FALSE
+
+    if (nested) {
+        # lambda and alpha chosen on each fold's training samples (see
+        # nested_cv.R); Y is already scaled by Omega if scale = TRUE
+        train = if (is.null(folds)) .isotwas_folds(N, nfolds, seed)$train
+                else folds$train
+        refit = function(X_tr, Y_tr, foldid, s) {
+            multivariate_elasticnet(X_tr, Y_tr, Omega = Omega, scale = FALSE,
+                                    verbose = FALSE, seed = s, folds = foldid)$coef
+        }
+        result = .nest_cv(result, X, Ym, train, refit, seed,
+                          par = par, n.cores = n.cores)
+    }
 
     result <- .drop_null_fits(result, Y)
 

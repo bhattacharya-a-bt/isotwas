@@ -119,16 +119,23 @@ NULL
 #' spls::cv.spls(x, y, fold, K, eta, scale.x = FALSE, scale.y = FALSE,
 #' plot.it = FALSE), without its progress printing
 #'
-#' Draws its folds with the same single call to sample() as cv.spls.
+#' Draws its folds with the same single call to sample() as cv.spls, unless
+#' foldid gives them.
+#' @param foldid optional fold labels 1..fold, one per row
 #' @return list(mspemat, eta.opt, K.opt)
 #' @noRd
-.cv_spls <- function(x, y, fold, K, eta) {
+.cv_spls <- function(x, y, fold, K, eta, foldid = NULL) {
     x <- as.matrix(x)
     y <- as.matrix(y)
     n <- nrow(x)
     if (max(K) > ncol(x)) stop("K cannot exceed the number of predictors! Pick up smaller K!")
     if (max(K) >= n) stop("K cannot exceed the sample size! Pick up smaller K!")
-    foldi <- split(sample(1:n), rep(1:fold, length = n))
+    foldi <- if (is.null(foldid)) {
+        split(sample(1:n), rep(1:fold, length = n))
+    } else {
+        fold <- max(foldid)
+        unname(split(seq_len(n), foldid))
+    }
     mspemat <- matrix(0, length(eta), length(K))
     preps <- lapply(seq_len(fold), function(j) {
         omit <- foldi[[j]]

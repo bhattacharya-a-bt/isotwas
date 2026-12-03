@@ -21,6 +21,10 @@
 #'   compute_isotwas passes every method the same folds.
 #'   They replace the nfolds_stack folds for the stacking weights; the
 #'   3-fold tuning of the base learners is unchanged.
+#' @details The cross-validated R-squared comes from nested cross-validation:
+#'   each fold chooses the base learners' penalties and the stacking weights by
+#'   cross-validation within its own training samples, and predicts its held-
+#'   out samples with that fit. The weights are the fit to all samples.
 #' @param parallel logical, use parallel processing for base methods
 #' @param n.cores int, number of cores for parallel processing
 #'
@@ -78,8 +82,8 @@ multivariate_stacking <- function(X,
     Omega <- diag(q)
   }
 
-  # Precompute optimal hyperparameters for each method using quick CV on full data
-  # This avoids nested CV which is the main bottleneck
+  # Tune each base learner once per call, by a quick CV on these samples,
+  # rather than once per stacking fold
   if (verbose) cat("Pre-computing optimal hyperparameters...\n")
   dz <- .stack_designs(X, Y)
   param_cache <- .precompute_hyperparams(X, Y, base_methods, seed, dz)
@@ -172,6 +176,25 @@ multivariate_stacking <- function(X,
     final_base_models, stack_weights, base_methods, tx_names, snp_names
   )
 
+  coef_mat <- matrix(0, p, q, dimnames = list(snp_names, tx_names))
+  for (m_idx in seq_along(base_methods)) {
+    coef_mat <- coef_mat + sweep(final_base_models[[base_methods[m_idx]]], 2,
+                                 stack_weights[m_idx, ], "*")
+  }
+
+  nested <- .nesting_on()
+  if (nested) {
+    # The base learners' penalties and the stacking weights chosen on each
+    # fold's training samples (see nested_cv.R)
+    refit <- function(X_tr, Y_tr, foldid, s) {
+      multivariate_stacking(X_tr, Y_tr, Omega = Omega,
+                            base_methods = base_methods, seed = s,
+                            r2_method = r2_method, folds = foldid)$coef
+    }
+    final_preds <- .nested_cv_pred(X, Y, stack_folds, refit, seed,
+                                   par = parallel, n.cores = n.cores)
+  }
+
   # Compute R² and p-values for stacked predictions
   r2_vec <- numeric(q)
   p_vec <- numeric(q)
@@ -208,9 +231,11 @@ multivariate_stacking <- function(X,
     n_snps = p
   )
 
+  result$coef <- coef_mat
   result$base_methods <- base_methods
   result$stack_weights_matrix <- stack_weights
 
+  result$nested_cv <- nested
   result <- .drop_null_fits(result, Y)
 
   return(result)

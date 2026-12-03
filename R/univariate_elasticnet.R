@@ -20,6 +20,11 @@
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
 #'   Every transcript then uses these folds.
+#' @details The cross-validated R-squared comes from nested cross-validation:
+#'   each fold chooses each transcript's lambda by cross-validation within its
+#'   own training samples, and predicts its held-out samples with that fit. The
+#'   weights are the fit to all samples. This applies to the gaussian family;
+#'   other families are scored by the cross-validation that tuned them.
 #'
 #' @return data frame of elastic net, lasso, and LMM based predictions
 #'
@@ -158,12 +163,15 @@ univariate_elasticnet <- function(X,
 
     # Build output using isotwas_model class
     transcripts <- list()
+    coef_mat <- matrix(0, ncol(X), length(models),
+                       dimnames = list(colnames(X), colnames(Y)))
     for (i in 1:length(models)){
         tx_name <- colnames(Y)[i]
         weights <- tibble::tibble(
           SNP = colnames(X),
           Weight = coef(models[[i]], s = 'lambda.min')[-1]
         )
+        coef_mat[, i] <- weights$Weight
         weights <- subset(weights, Weight != 0)
 
         best.pred <- models[[i]]$fit.preval[, which.min(models[[i]]$cvm)]
@@ -182,6 +190,23 @@ univariate_elasticnet <- function(X,
       n_samples = nrow(X),
       n_snps = ncol(X)
     )
+    result$coef <- coef_mat
+    nested <- .nesting_on() && family == 'gaussian'
+    result$nested_cv <- FALSE
+
+    if (nested) {
+        # lambda chosen on each fold's training samples (see nested_cv.R);
+        # Y is already scaled by Omega if scale = TRUE
+        train = if (is.null(folds)) .isotwas_folds(nrow(X), nfolds, seed)$train
+                else folds$train
+        refit = function(X_tr, Y_tr, foldid, s) {
+            univariate_elasticnet(X_tr, Y_tr, Omega = Omega, family = family,
+                                  scale = FALSE, alpha = alpha,
+                                  verbose = FALSE, seed = s, folds = foldid)$coef
+        }
+        result = .nest_cv(result, X, as.matrix(Y), train, refit, seed,
+                          par = par, n.cores = n.cores)
+    }
 
     result <- .drop_null_fits(result, Y)
 
