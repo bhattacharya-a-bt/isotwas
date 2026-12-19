@@ -1,5 +1,31 @@
 # isotwas 2.0.0.9000
 
+* `burdenTest()` harmonizes GWAS alleles to the model's counted allele by
+  comparing the whole allele pair. Complementary pairs (the same variant
+  reported from the other strand, as between GRCh37 and GRCh38 panels) are
+  now aligned instead of sign-flipped by effect-allele mismatch, which
+  previously corrupted mixed-sign burdens. Incompatible pairs are dropped,
+  palindromic (A/T, C/G) SNPs follow the nearest-complemented-neighbour
+  rule (options `"keep"`/`"drop"`), LD supplied with a SNP/coded/other map
+  is reoriented as `D R D`, and missing allele metadata is an error unless
+  `prealigned = TRUE`. Results keep the legacy columns and add counts by
+  drop reason, the retained weight coverage and permutation diagnostics;
+  untestable features return NA statistics with a `reason` instead of a
+  character message. Permutation P-values count ties.
+* `burdenTest()` gains an explicit full-window permutation null
+  (`perm_method = "window"` with a `window = list(snp, z, R)` training
+  window): weights are placed anywhere in the window and the LD variance
+  is recomputed for every placement. Missing or incomplete windows report
+  `permute.P = NA` with a `perm_status`; the selected-SNP null remains the
+  default and is never substituted silently.
+* Every tuned fitter and `compute_isotwas()` take
+  `cv_mode = c("plain", "nested")`, with `"plain"` the new default: plain
+  reuses the tuning cross-validation's held-out predictions (the scores
+  earlier versions reported), while `"nested"` keeps the nested-CV scores
+  introduced for model comparison, at the cost of refitting each method
+  once per outer fold. Full-sample weights are unchanged by the mode; the
+  effective and requested modes are recorded on each result.
+
 ## Faster model training, same estimates
 
 Seven fitting routines are reimplemented to do the same computation with
