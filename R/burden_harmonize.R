@@ -13,17 +13,28 @@ NULL
   if (length(hit)) hit[1] else NULL
 }
 
-.burden_keys <- function(df, chr_col, pos_col, usePos, label, id_col) {
+# SNP keys from already-extracted id/chr/pos vectors. Under usePos the
+# chromosome label is used verbatim (trimmed only), so model, GWAS and LD
+# names must agree on it exactly; chr-prefix differences still group
+# together for the palindrome rule via .norm_chr().
+.burden_keys <- function(chr_v, pos_v, snp_v, usePos, label) {
   if (usePos) {
-    if (is.null(chr_col) || !(chr_col %in% colnames(df)) ||
-        is.null(pos_col) || !(pos_col %in% colnames(df))) {
+    if (is.null(chr_v) || is.null(pos_v)) {
       stop(label, ": usePos = TRUE needs chromosome and position columns ",
            "(pass chr=/pos= for sumStats; the model needs Chromosome/Position)")
     }
-    paste(as.character(df[[chr_col]]), df[[pos_col]], sep = ":")
+    paste(trimws(as.character(chr_v)), pos_v, sep = ":")
   } else {
-    as.character(df[[id_col]])
+    trimws(as.character(snp_v))
   }
+}
+
+# Chromosome label for grouping: "chr1"/"CHR1"/"1" are one chromosome;
+# missing labels group as "all".
+.norm_chr <- function(x) {
+  y <- sub("^chr", "", trimws(as.character(x)), ignore.case = TRUE)
+  y[is.na(y) | !nzchar(y)] <- "all"
+  y
 }
 
 # Collapse duplicated keys only when the compared values agree; conflicting
@@ -126,10 +137,13 @@ NULL
       !("SNP" %in% colnames(al))) {
     stop("LD allele map needs SNP and coded/other (or A1/A2) columns")
   }
-  out <- data.frame(SNP = as.character(al$SNP),
+  out <- data.frame(SNP = trimws(as.character(al$SNP)),
                     coded = toupper(trimws(as.character(al[[coded_col]]))),
                     other = toupper(trimws(as.character(al[[other_col]]))),
                     stringsAsFactors = FALSE)
+  if (anyNA(out$SNP) || any(!nzchar(out$SNP))) {
+    stop("LD allele map contains missing or empty SNP keys")
+  }
   dup <- unique(out$SNP[duplicated(out$SNP)])
   for (k in dup) {
     rows <- which(out$SNP == k)
@@ -141,7 +155,7 @@ NULL
   out[!duplicated(out$SNP), , drop = FALSE]
 }
 
-.ld_extract <- function(ld, ld_alleles) {
+.ld_extract <- function(ld, ld_alleles, keep = NULL) {
   alleles <- NULL
   if (is.list(ld) && !is.matrix(ld) && !inherits(ld, "Matrix")) {
     if (is.null(ld$R)) stop("LD list must have an R matrix")
@@ -154,20 +168,41 @@ NULL
     alleles <- .norm_ld_alleles(ld_alleles)
     R <- ld
   }
+  # A sparse Matrix panel is subset to the candidate SNPs before it is
+  # densified, so a genome-wide panel never materializes in full. Each axis
+  # is matched by name, so independently permuted axes stay aligned.
+  if (inherits(R, "Matrix") && !is.null(keep) &&
+      !is.null(rownames(R)) && !is.null(colnames(R))) {
+    dimnames(R) <- list(trimws(rownames(R)), trimws(colnames(R)))
+    if (setequal(rownames(R), colnames(R))) {
+      ir <- match(keep, rownames(R)); ir <- ir[!is.na(ir)]
+      ic <- match(keep, colnames(R)); ic <- ic[!is.na(ic)]
+      R <- R[ir, ic, drop = FALSE]
+    }
+  }
   R <- as.matrix(R)
-  if (is.null(rownames(R)) || is.null(colnames(R))) {
+  if (nrow(R) != ncol(R)) stop("LD matrix must be square")
+  rn <- rownames(R); cn <- colnames(R)
+  if (is.null(rn) || is.null(cn)) {
     stop("LD matrix must have SNP rownames and colnames")
   }
-  if (anyDuplicated(rownames(R)) || anyDuplicated(colnames(R))) {
+  rn <- trimws(rn); cn <- trimws(cn)
+  if (anyNA(rn) || anyNA(cn) || any(!nzchar(rn)) || any(!nzchar(cn))) {
+    stop("LD matrix SNP names must be non-missing and non-empty")
+  }
+  if (anyDuplicated(rn) || anyDuplicated(cn)) {
     stop("LD matrix has duplicated SNP names")
   }
-  if (!identical(rownames(R), colnames(R))) {
-    if (setequal(rownames(R), colnames(R))) {
-      R <- R[, rownames(R), drop = FALSE]
+  dimnames(R) <- list(rn, cn)
+  if (!identical(rn, cn)) {
+    if (setequal(rn, cn)) {
+      R <- R[, rn, drop = FALSE]
     } else {
       stop("LD matrix rownames and colnames must name the same SNPs")
     }
   }
+  storage.mode(R) <- "double"
+  if (any(!is.finite(R))) stop("LD matrix contains non-finite values")
   list(R = R, alleles = alleles)
 }
 

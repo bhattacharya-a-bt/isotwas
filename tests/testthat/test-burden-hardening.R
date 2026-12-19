@@ -1,0 +1,140 @@
+# Hardening regressions: allele-count bookkeeping, column-name collisions,
+# key validation, seed/exact parameters, sparse LD panels and the exact
+# enumeration size cap.
+
+test_that("a swapped palindrome counts as swapped, not aligned", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("A", "T"), c("T", "C"))
+  ss <- bgwas(c("rs1", "rs2"), c("T", "T"), c("A", "C"), c(2, 2))
+  r <- run_burden(mod, ss, bld(mod$SNP), palindromic = "keep")
+  expect_equal(r$n_aligned, 1L)
+  expect_equal(r$n_swapped, 1L)
+  expect_equal(r$Z, 0)
+})
+
+test_that("omitting a1/a2 gives the missing-metadata error, not a formals error", {
+  expect_error(
+    burdenTest(bmod("rs1", 1, "T", "C"), bld("rs1"), "G",
+               bgwas("rs1", "T", "C", 2), Z = "Z"),
+    "missing allele metadata")
+})
+
+test_that("missing model SNP keys error; unmatchable GWAS rows are ignored", {
+  mod_na <- bmod(c("rs1", NA), c(1, 5), c("T", "T"), c("C", "C"))
+  expect_error(run_burden(mod_na, bgwas("rs1", "T", "C", 2), bld("rs1")),
+               "missing or empty SNP keys")
+  ss <- bgwas(c("rs1", NA, ""), c("T", "T", "T"), c("C", "C", "C"), c(2, 9, 9))
+  r <- run_burden(bmod("rs1", 1, "T", "C"), ss, bld("rs1"))
+  expect_equal(r$Z, 2)
+  expect_equal(r$nSNP_used, 1L)
+})
+
+test_that("model duplicates differing only in position conflict", {
+  mod <- bmod(c("rs1", "rs1"), c(1, 1), c("T", "T"), c("C", "C"),
+              chr = "1", pos = c(100, 200))
+  expect_error(run_burden(mod, bgwas("rs1", "T", "C", 2), bld("rs1")),
+               "conflicting duplicate")
+})
+
+test_that("an explicit Z column wins over beta/se (legacy precedence)", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- data.frame(SNP = mod$SNP, A1 = "T", A2 = "C", Z = c(2, 2),
+                   BETA = c(2, 2), SE = c(1, 0), stringsAsFactors = FALSE)
+  r <- burdenTest(mod, bld(mod$SNP), "G", ss, a1 = "A1", a2 = "A2",
+                  Z = "Z", beta = "BETA", se = "SE", alpha = 1)
+  expect_equal(r$nSNP_used, 2L)
+  expect_equal(r$n_invalid_z, 0L)
+  expect_equal(r$Z, 4 / sqrt(2))
+})
+
+test_that("a literal Z column in sumStats cannot shadow the requested one", {
+  ss <- data.frame(SNP = "rs1", A1 = "T", A2 = "C", Z = 99, zz = 2,
+                   stringsAsFactors = FALSE)
+  r <- burdenTest(bmod("rs1", 1, "T", "C"), bld("rs1"), "G", ss,
+                  a1 = "A1", a2 = "A2", Z = "zz", alpha = 1)
+  expect_equal(r$Z, 2)
+})
+
+test_that("perm_seed and perm_exact_max are validated before use", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 2))
+  run <- function(...) burdenTest(mod, bld(mod$SNP), "G", ss, a1 = "A1",
+                                  a2 = "A2", Z = "Z", alpha = 1, ...)
+  expect_error(run(perm_seed = 42.5), "perm_seed")
+  expect_error(run(perm_seed = 3e9), "perm_seed")
+  expect_error(run(perm_seed = -1), "perm_seed")
+  expect_error(run(perm_seed = NA), "perm_seed")
+  expect_error(run(perm_exact_max = NA), "perm_exact_max")
+  expect_error(run(perm_exact_max = -5), "perm_exact_max")
+  expect_equal(run(perm_seed = 42L, perm_exact_max = 0L)$perm_seed, 42L)
+})
+
+test_that("a malformed window z is window_invalid, not a crash", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("A", "A"), c("C", "C"))
+  ss <- bgwas(mod$SNP, c("A", "A"), c("C", "C"), c(3, 1))
+  win <- list(snp = c("rs1", "rs2", "rs3"),
+              z = data.frame(Z = c(3, 1, 2)),
+              R = bld(c("rs1", "rs2", "rs3")))
+  r <- burdenTest(mod, bld(mod$SNP), "G", ss, a1 = "A1", a2 = "A2", Z = "Z",
+                  alpha = 1, perm_method = "window", window = win)
+  expect_equal(r$perm_status, "window_invalid")
+  expect_true(is.na(r$permute.P))
+  expect_false(is.na(r$Z))
+})
+
+test_that("LD allele maps with missing SNP keys and non-finite LD fail clearly", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 2))
+  al <- data.frame(SNP = c("rs1", NA), coded = "T", other = "C",
+                   stringsAsFactors = FALSE)
+  expect_error(run_burden(mod, ss, list(R = bld(mod$SNP), alleles = al)),
+               "LD allele map")
+  ld_na <- bld(mod$SNP); ld_na[1, 2] <- NA
+  expect_error(run_burden(mod, ss, ld_na), "non-finite")
+})
+
+test_that("chr1 and 1 group together for the palindrome neighbour rule", {
+  mod <- bmod(c("rsL", "rsP", "rsR"), c(1, 10, 1),
+              c("T", "A", "T"), c("C", "T", "C"),
+              chr = c("chr1", "1", "chr1"), pos = c(100, 200, 300))
+  ss <- bgwas(mod$SNP, c("A", "A", "T"), c("G", "T", "C"), c(2, 2, 2))
+  r <- run_burden(mod, ss, bld(mod$SNP))
+  expect_equal(r$n_palindromic_dropped, 1L)
+  expect_equal(r$n_palindromic_unresolved, 0L)
+  expect_equal(r$nSNP_used, 2L)
+})
+
+test_that("sparse Matrix LD is subset by name (permuted axes included)", {
+  skip_if_not_installed("Matrix")
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 2))
+  snps <- c("rsX", "rs2", "rs1")  # extra SNP, axes in non-model order
+  R <- Matrix::Matrix(matrix(c(1, .1, .2, .1, 1, .5, .2, .5, 1), 3, 3),
+                      dimnames = list(snps, snps))
+  r <- run_burden(mod, ss, R)
+  expect_equal(r$Z, 4 / sqrt(3))  # off-diagonal 0.5 between rs1 and rs2
+  expect_equal(r$nSNP_used, 2L)
+})
+
+test_that("oversized exact requests fall back to Monte Carlo, visibly", {
+  snps <- paste0("rs", 1:10)
+  mod <- bmod(snps, rep(1, 10), rep("T", 10), rep("C", 10))
+  ss <- bgwas(snps, "T", "C", rep(5, 10))
+  r <- burdenTest(mod, bld(snps), "G", ss, a1 = "A1", a2 = "A2", Z = "Z",
+                  alpha = 1, nperms = 50, perm_exact_max = 1e9,
+                  perm_seed = 1)
+  expect_equal(r$perm_status, "random")
+  expect_equal(r$perm_B, 50L)
+})
+
+test_that("usePos keys keep chromosome labels verbatim (chr1 panels)", {
+  mod <- data.frame(Feature = "tx1", SNP = c("rs1", "rs2"),
+                    Chromosome = "chr1", Position = c(100, 200),
+                    Weight = 1, R2 = .5, ALT = c("T", "T"),
+                    REF = c("C", "C"), stringsAsFactors = FALSE)
+  ss <- data.frame(Chr = "chr1", Pos = c(100, 200), A1 = c("A", "T"),
+                   A2 = c("G", "C"), Z = c(2, 2), stringsAsFactors = FALSE)
+  r <- burdenTest(mod, bld(c("chr1:100", "chr1:200")), "G", ss,
+                  chr = "Chr", pos = "Pos", a1 = "A1", a2 = "A2", Z = "Z",
+                  usePos = TRUE, alpha = 1)
+  expect_equal(r$Z, 4 / sqrt(2))
+})

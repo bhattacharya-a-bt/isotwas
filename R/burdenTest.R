@@ -17,8 +17,13 @@
 #' positions the fallback is the group-majority rule (drop in groups whose
 #' matched non-palindromic SNPs are mostly complemented). \code{"keep"}
 #' keeps palindromes with the naive sign and \code{"drop"} drops them all.
-#' Missing allele metadata is an error unless \code{prealigned = TRUE},
+#' Chromosome labels \code{"chr1"} and \code{"1"} group together for this
+#' rule. Missing allele metadata is an error unless \code{prealigned = TRUE},
 #' which asserts the GWAS Z scores already count the model's allele.
+#' SNP keys are trimmed of surrounding whitespace; missing or empty model
+#' keys are an error, and GWAS rows whose key can never match a model SNP
+#' are ignored. Duplicate keys are collapsed only when every compared
+#' field (weight, alleles, Z/SE and coordinates) agrees.
 #'
 #' @param mod Model for a given isoform. Can be:
 #'   - A data.frame in legacy format with columns: Feature, SNP, Weight, R2, etc.
@@ -29,7 +34,10 @@
 #'   with columns SNP, coded, other giving the allele each row/column of
 #'   \code{R} counts). With alleles, \code{R} is reoriented to the model's
 #'   counted allele as \code{D R D} with per-SNP signs; a bare matrix is
-#'   taken as already aligned to the model's counted allele.
+#'   taken as already aligned to the model's counted allele. A sparse
+#'   \code{Matrix} panel is subset to the candidate model SNPs by name
+#'   before densifying. The matrix must be square with non-missing,
+#'   non-empty SNP names and finite values.
 #' @param gene character, gene name
 #' @param sumStats data frame, GWAS summary statistics
 #' @param chr character, colnames in sumStats that keeps the chromosome
@@ -41,22 +49,29 @@
 #' @param a2_mod character, colnames in model that keeps the other allele
 #' @param snpName character, colnames in sumStats that keeps the SNP id
 #' @param Z character, colnames in sumStats that keeps the Z score
-#' @param beta character, colnames in sumStats that keeps the effect size
-#' @param se character, colnames in sumStats that keeps the standard error
+#' @param beta character, colnames in sumStats that keeps the effect size.
+#'   Used only when \code{Z} is NULL.
+#' @param se character, colnames in sumStats that keeps the standard error.
+#'   Used only when \code{Z} is NULL; an explicit \code{Z} takes precedence
+#'   and \code{beta}/\code{se} are then ignored.
 #' @param featureName character, colname in model that keeps the feature name
 #' @param R2cutoff numeric, predictive R2 cutoff
 #' @param alpha numeric, P-value threshold for permutation testing
 #' @param nperms numeric, number of permutations
 #' @param usePos logical, use SNP positions vs. SNP ids. Only for inputs on
-#'   a verified common build; allele checks still apply.
+#'   a verified common build; allele checks still apply. Chromosome labels
+#'   are used verbatim, so model, GWAS and LD names must agree on them
+#'   exactly (e.g. all \code{"chr1"} or all \code{"1"}).
 #' @param perm_method character, permutation null: \code{"selected"} (the
 #'   default; weights reorder among the model's own SNPs) or
 #'   \code{"window"} (weights are placed on SNPs of a full training window;
 #'   see \code{window}). The window method never falls back to
 #'   \code{"selected"}: unavailable or incomplete windows give
 #'   \code{permute.P = NA} with an explicit \code{perm_status}.
-#' @param perm_seed integer or NULL, seed for random permutation draws.
-#'   NULL draws from the current RNG state.
+#' @param perm_seed integer or NULL, seed for random permutation draws, a
+#'   single integer in \code{[0, 2147483647]}. NULL draws from the current
+#'   RNG state (which is left advanced); a given seed leaves the caller's
+#'   RNG state unchanged.
 #' @param window for \code{perm_method = "window"}: a list with \code{snp},
 #'   \code{z} and \code{R} giving the window SNPs, their GWAS Z scores and
 #'   the window LD matrix (NxN). Named inputs are validated and reordered
@@ -82,8 +97,10 @@
 #'   the model's counted allele, so allele columns may be absent and no
 #'   sign flips are applied. Default FALSE: missing allele metadata is an
 #'   error.
-#' @param perm_exact_max int, exact enumeration is used when the number of
-#'   placements/permutations is at most this.
+#' @param perm_exact_max numeric, exact enumeration is used when the number
+#'   of placements/permutations is at most this and the placement matrix
+#'   stays below 1e7 entries; larger requests use Monte Carlo draws instead
+#'   (reported as \code{"random"}/\code{"window_random"}).
 #'
 #' @return data.frame with results for burden and permutation tests. The
 #'   first columns are the legacy \code{Gene, Feature, Z, P, permute.P,
@@ -108,8 +125,8 @@ burdenTest <- function(mod,
                        sumStats,
                        chr = NULL,
                        pos = NULL,
-                       a1,
-                       a2,
+                       a1 = NULL,
+                       a2 = NULL,
                        a1_mod = 'ALT',
                        a2_mod = 'REF',
                        snpName = 'SNP',
@@ -132,15 +149,23 @@ burdenTest <- function(mod,
   perm_method <- match.arg(perm_method)
   palindromic <- match.arg(palindromic)
   if (!is.null(perm_seed)) {
-    if (length(perm_seed) != 1L || !is.finite(perm_seed))
-      stop("perm_seed must be a single finite integer or NULL")
+    if (length(perm_seed) != 1L || !is.numeric(perm_seed) ||
+        !is.finite(perm_seed) || perm_seed != floor(perm_seed) ||
+        perm_seed < 0 || perm_seed > .Machine$integer.max)
+      stop("perm_seed must be NULL or a single integer in [0, ",
+           .Machine$integer.max, "]")
     perm_seed <- as.integer(perm_seed)
   }
+  if (length(nperms) != 1L || !is.numeric(nperms) || !is.finite(nperms) ||
+      nperms != floor(nperms) || nperms < 1 ||
+      nperms > .Machine$integer.max)
+    stop("nperms must be a positive integer")
   nperms <- as.integer(nperms)
-  if (is.na(nperms) || nperms < 1L) stop("nperms must be a positive integer")
   if (length(alpha) != 1L || !is.finite(alpha) || alpha < 0 || alpha > 1)
     stop("alpha must be a single number in [0, 1]")
-  perm_exact_max <- as.integer(perm_exact_max)
+  if (length(perm_exact_max) != 1L || !is.numeric(perm_exact_max) ||
+      !is.finite(perm_exact_max) || perm_exact_max < 0)
+    stop("perm_exact_max must be a single non-negative number")
 
   if (is.null(Z) && (is.null(beta) || is.null(se))){
     stop('Please provide a column name for the Z-score or beta and SE.')
@@ -152,11 +177,14 @@ burdenTest <- function(mod,
       !"Weight" %in% colnames(mod)) {
     stop("model must have SNP and Weight columns")
   }
-  if (featureName %in% colnames(mod) && featureName != "Feature") {
-    colnames(mod)[which(colnames(mod) == featureName)] = 'Feature'
+  feature_one <- NA_character_
+  if (nrow(mod) > 0) {
+    if (featureName %in% colnames(mod)) {
+      feature_one <- as.character(mod[[featureName]][1])
+    } else if ("Feature" %in% colnames(mod)) {
+      feature_one <- as.character(mod$Feature[1])
+    }
   }
-  if (!"Feature" %in% colnames(mod)) mod$Feature <- NA_character_
-  feature_one <- if (nrow(mod) > 0) as.character(mod$Feature[1]) else NA_character_
 
   has_mod_alleles <- a1_mod %in% colnames(mod) && a2_mod %in% colnames(mod)
   has_gwas_alleles <- !is.null(a1) && !is.null(a2) &&
@@ -164,45 +192,52 @@ burdenTest <- function(mod,
   if (!prealigned && !(has_mod_alleles && has_gwas_alleles)) {
     stop("missing allele metadata: burdenTest needs the model's counted/other ",
          "alleles (columns '", a1_mod, "'/'", a2_mod, "') and the GWAS ",
-         "effect/other alleles (columns '", a1, "'/'", a2, "') to harmonize ",
-         "alleles; supply them or set prealigned = TRUE to assert the Z ",
-         "scores already count the model's allele")
+         "effect/other alleles (columns '", if (is.null(a1)) "a1" else a1,
+         "'/'", if (is.null(a2)) "a2" else a2, "') to harmonize alleles; ",
+         "supply them or set prealigned = TRUE to assert the Z scores ",
+         "already count the model's allele")
   }
 
   if (!usePos && !(snpName %in% colnames(sumStats))) {
     stop("sumStats has no SNP id column '", snpName, "'")
   }
-  if (snpName %in% colnames(sumStats)) {
-    colnames(sumStats)[which(colnames(sumStats) == snpName)] = 'SNP'
+  if (usePos && (is.null(chr) || !(chr %in% colnames(sumStats)) ||
+                 is.null(pos) || !(pos %in% colnames(sumStats)))) {
+    stop("sumStats: usePos = TRUE needs chromosome and position columns ",
+         "(pass chr=/pos= naming them)")
   }
-  if (!is.null(chr) && chr %in% colnames(sumStats)) {
-    colnames(sumStats)[which(colnames(sumStats) == chr)] = 'Chromosome'
-  }
-  if (!is.null(pos) && pos %in% colnames(sumStats)) {
-    colnames(sumStats)[which(colnames(sumStats) == pos)] = 'Position'
-  }
-  if (has_gwas_alleles) {
-    colnames(sumStats)[which(colnames(sumStats) == a1)] = 'A1_GWAS'
-    colnames(sumStats)[which(colnames(sumStats) == a2)] = 'A2_GWAS'
-  }
-  has_se <- FALSE
+  # GWAS columns are read by the caller's names; nothing is renamed in
+  # sumStats, so a table that already contains e.g. a literal "Z" column
+  # cannot collide with the requested one.
+  gw_snp <- if (snpName %in% colnames(sumStats))
+    trimws(as.character(sumStats[[snpName]]))
+  else rep(NA_character_, nrow(sumStats))
+  gw_chr <- if (!is.null(chr) && chr %in% colnames(sumStats))
+    as.character(sumStats[[chr]]) else rep(NA_character_, nrow(sumStats))
+  gw_pos <- if (!is.null(pos) && pos %in% colnames(sumStats))
+    suppressWarnings(as.numeric(sumStats[[pos]]))
+  else rep(NA_real_, nrow(sumStats))
+  gw_a1 <- if (has_gwas_alleles)
+    toupper(trimws(as.character(sumStats[[a1]])))
+  else rep(NA_character_, nrow(sumStats))
+  gw_a2 <- if (has_gwas_alleles)
+    toupper(trimws(as.character(sumStats[[a2]])))
+  else rep(NA_character_, nrow(sumStats))
+  # An explicit Z column wins (the legacy behaviour); beta/se are used only
+  # when Z is NULL, and only then must SE be finite and positive.
+  se_gate <- FALSE
   if (!is.null(Z)) {
     if (!(Z %in% colnames(sumStats))) stop("sumStats has no Z column '", Z, "'")
-    colnames(sumStats)[which(colnames(sumStats) == Z)] = 'Z'
-  }
-  if (!is.null(beta) && !is.null(se)) {
+    gw_z <- suppressWarnings(as.numeric(sumStats[[Z]]))
+    gw_se <- rep(NA_real_, nrow(sumStats))
+  } else {
     if (!(beta %in% colnames(sumStats)) || !(se %in% colnames(sumStats))) {
       stop("sumStats needs beta and SE columns '", beta, "'/'", se, "'")
     }
-    colnames(sumStats)[which(colnames(sumStats) == beta)] = 'Beta'
-    colnames(sumStats)[which(colnames(sumStats) == se)] = 'SE'
-    has_se <- TRUE
-  }
-  if (!'Z' %in% colnames(sumStats)) {
-    if (!has_se) stop('Please provide a column name for the Z-score or beta and SE.')
-    se_num <- suppressWarnings(as.numeric(sumStats$SE))
-    sumStats$Z <- suppressWarnings(as.numeric(sumStats$Beta)) /
-      ifelse(is.finite(se_num) & se_num > 0, se_num, NA_real_)
+    gw_se <- suppressWarnings(as.numeric(sumStats[[se]]))
+    gw_z <- suppressWarnings(as.numeric(sumStats[[beta]])) /
+      ifelse(is.finite(gw_se) & gw_se > 0, gw_se, NA_real_)
+    se_gate <- TRUE
   }
 
   mod_chr_col <- .first_col(mod, c("Chromosome", chr, "Chr", "CHR", "chr"))
@@ -220,9 +255,21 @@ burdenTest <- function(mod,
     }
   }
 
-  mod_key <- .burden_keys(mod, mod_chr_col, mod_pos_col, usePos, "model", "SNP")
-  gw_key <- .burden_keys(sumStats, "Chromosome", "Position", usePos, "sumStats",
-                         if ("SNP" %in% colnames(sumStats)) "SNP" else NULL)
+  mod_chr_v <- if (!is.null(mod_chr_col)) as.character(mod[[mod_chr_col]])
+               else rep(NA_character_, nrow(mod))
+  mod_pos_v <- if (!is.null(mod_pos_col))
+    suppressWarnings(as.numeric(mod[[mod_pos_col]]))
+  else rep(NA_real_, nrow(mod))
+  if (usePos && (anyNA(mod_chr_v) || any(!is.finite(mod_pos_v)))) {
+    stop("model: usePos = TRUE needs non-missing chromosome and finite ",
+         "position for every SNP")
+  }
+  mod_key <- .burden_keys(mod_chr_v, mod_pos_v, as.character(mod$SNP),
+                          usePos, "model")
+  if (anyNA(mod_key) || any(!nzchar(mod_key))) {
+    stop("model contains missing or empty SNP keys")
+  }
+  gw_key <- .burden_keys(gw_chr, gw_pos, gw_snp, usePos, "sumStats")
 
   mw <- data.frame(key = mod_key,
                    Weight = suppressWarnings(as.numeric(mod$Weight)),
@@ -232,31 +279,23 @@ burdenTest <- function(mod,
                    other_m = if (has_mod_alleles)
                      toupper(trimws(as.character(mod[[a2_mod]])))
                    else NA_character_,
-                   chr = if (!is.null(mod_chr_col)) as.character(mod[[mod_chr_col]])
-                         else NA_character_,
-                   pos = if (!is.null(mod_pos_col))
-                     suppressWarnings(as.numeric(mod[[mod_pos_col]]))
-                   else rep(NA_real_, nrow(mod)),
+                   chr = mod_chr_v,
+                   pos = mod_pos_v,
                    stringsAsFactors = FALSE)
-  mw <- .dedup_keyed(mw, c("Weight", "counted", "other_m"), "model")
+  mw <- .dedup_keyed(mw, c("Weight", "counted", "other_m", "chr", "pos"),
+                     "model")
 
-  gw <- data.frame(key = gw_key, Z = suppressWarnings(as.numeric(sumStats$Z)),
-                   A1 = if (has_gwas_alleles)
-                     toupper(trimws(as.character(sumStats$A1_GWAS)))
-                   else NA_character_,
-                   A2 = if (has_gwas_alleles)
-                     toupper(trimws(as.character(sumStats$A2_GWAS)))
-                   else NA_character_,
-                   SE = if (has_se) suppressWarnings(as.numeric(sumStats$SE))
-                        else rep(NA_real_, nrow(sumStats)),
-                   chr = if ("Chromosome" %in% colnames(sumStats))
-                     as.character(sumStats$Chromosome)
-                   else rep(NA_character_, nrow(sumStats)),
-                   pos = if ("Position" %in% colnames(sumStats))
-                     suppressWarnings(as.numeric(sumStats$Position))
-                   else rep(NA_real_, nrow(sumStats)),
+  gw <- data.frame(key = gw_key, Z = gw_z, A1 = gw_a1, A2 = gw_a2, SE = gw_se,
+                   chr = gw_chr, pos = gw_pos,
                    stringsAsFactors = FALSE)
-  gw <- .dedup_keyed(gw, c("Z", "A1", "A2", "SE"), "sumStats")
+  # GWAS rows whose key can never match a validated model key (missing/empty
+  # id, or missing chromosome/position under usePos) are unmatchable junk:
+  # drop them before duplicate checks rather than aborting on them.
+  gw_ok <- if (usePos)
+    !is.na(gw$chr) & nzchar(trimws(gw$chr)) & is.finite(gw$pos)
+  else !is.na(gw$key) & nzchar(gw$key)
+  gw <- gw[gw_ok, , drop = FALSE]
+  gw <- .dedup_keyed(gw, c("Z", "A1", "A2", "SE", "chr", "pos"), "sumStats")
 
   n_input <- nrow(mw)
   total_w2 <- sum(mw$Weight[is.finite(mw$Weight)]^2)
@@ -290,7 +329,7 @@ burdenTest <- function(mod,
   ok <- is.finite(d$Weight)
   counts$n_invalid_weight <- sum(!ok); d <- d[ok, , drop = FALSE]
 
-  ok <- is.finite(d$Z) & (!has_se | (is.finite(d$SE) & d$SE > 0))
+  ok <- is.finite(d$Z) & (!se_gate | (is.finite(d$SE) & d$SE > 0))
   if (!prealigned) {
     valid_a <- function(a) !is.na(a) & a %in% c("A", "C", "G", "T")
     ok <- ok & valid_a(d$counted) & valid_a(d$other_m) &
@@ -307,21 +346,20 @@ burdenTest <- function(mod,
     counts$n_allele_incompatible <- sum(!compat)
     d <- d[compat, , drop = FALSE]
     harm <- lapply(harm, function(x) x[compat])
-    chr_m <- d$chr; chr_m[is.na(chr_m)] <- "all"
-    dp <- .palindrome_drops(palindromic, harm$pal, harm$comp, chr_m, d$pos)
+    dp <- .palindrome_drops(palindromic, harm$pal, harm$comp,
+                            .norm_chr(d$chr), d$pos)
     counts$n_palindromic_dropped <- sum(dp$drop)
     counts$n_palindromic_unresolved <- dp$unresolved
     d <- d[!dp$drop, , drop = FALSE]
     harm <- lapply(harm, function(x) x[!dp$drop])
     d$sign <- harm$sign
-    counts$n_aligned <- sum(harm$same & !harm$pal & harm$sign > 0) +
-      sum(harm$pal)
-    counts$n_swapped <- sum(harm$same & !harm$pal & harm$sign < 0)
+    counts$n_aligned <- sum(harm$same & harm$sign > 0)
+    counts$n_swapped <- sum(harm$same & harm$sign < 0)
     counts$n_complemented <- sum(harm$comp & harm$sign > 0)
     counts$n_complemented_swapped <- sum(harm$comp & harm$sign < 0)
   }
 
-  ld_obj <- .ld_extract(ld, ld_alleles)
+  ld_obj <- .ld_extract(ld, ld_alleles, keep = d$key)
   in_ld <- d$key %in% rownames(ld_obj$R)
   counts$n_not_in_ld <- sum(!in_ld); d <- d[in_ld, , drop = FALSE]
   sign_ld <- rep(1, nrow(d))
@@ -433,8 +471,11 @@ burdenTest <- function(mod,
 #' @param a2 character, colnames in sumStats that keeps the REF allele
 #' @param snpName character, colnames in sumStats that keeps the SNP id
 #' @param Z character, colnames in sumStats that keeps the Z score
-#' @param beta character, colnames in sumStats that keeps the effect size
-#' @param se character, colnames in sumStats that keeps the standard error
+#' @param beta character, colnames in sumStats that keeps the effect size.
+#'   Used only when \code{Z} is NULL.
+#' @param se character, colnames in sumStats that keeps the standard error.
+#'   Used only when \code{Z} is NULL; an explicit \code{Z} takes precedence
+#'   and \code{beta}/\code{se} are then ignored.
 #' @param R2cutoff numeric, predictive R2 cutoff
 #' @param alpha numeric, P-value threshold for permutation testing
 #' @param nperms numeric, number of permutations
@@ -451,8 +492,8 @@ burdenTest_all <- function(model,
                            sumStats,
                            chr = NULL,
                            pos = NULL,
-                           a1,
-                           a2,
+                           a1 = NULL,
+                           a2 = NULL,
                            snpName = 'SNP',
                            Z = NULL,
                            beta = NULL,

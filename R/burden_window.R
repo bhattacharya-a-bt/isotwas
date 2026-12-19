@@ -25,6 +25,14 @@ NULL
   lgamma(N + 1) - lgamma(N - k + 1)
 }
 
+# Exact enumeration only when the placement count is within perm_exact_max
+# and the placement matrix stays small (k * placements entries); larger
+# requests fall back to Monte Carlo draws, reported as "random".
+.exact_feasible <- function(N, k, perm_exact_max) {
+  lp <- .log_placements(N, k)
+  is.finite(lp) && lp <= log(perm_exact_max) && k * exp(lp) <= 1e7
+}
+
 # Burden t for the placements in idx (k x B): numerator w'z[idx], variance
 # recomputed per draw as w' R[idx, idx] w.
 .placement_stats <- function(w, idx, z, R) {
@@ -102,7 +110,9 @@ NULL
   z_names <- names(z_in)
   R_mat <- tryCatch(as.matrix(R_in), error = function(e) NULL)
   if (is.null(R_mat) || !is.numeric(R_mat)) return(invalid)
-  z_num <- suppressWarnings(as.numeric(z_in))
+  z_num <- tryCatch(suppressWarnings(as.numeric(z_in)),
+                    error = function(e) NULL)
+  if (is.null(z_num)) return(invalid)
 
   valid_ids <- function(x) {
     !is.null(x) && length(x) > 0 && !anyNA(x) && all(nzchar(x)) &&
@@ -213,7 +223,7 @@ NULL
     if (n == 1L) { out$status <- "not_testable"; return(out) }
     t_ref <- .placement_stats(w, matrix(seq_len(n), n, 1L), z, R)
     if (!is.finite(t_ref)) { out$status <- "nonpositive_variance"; return(out) }
-    if (.log_placements(n, n) <= log(perm_exact_max)) {
+    if (.exact_feasible(n, n, perm_exact_max)) {
       tp <- .placement_stats(w, .ordered_placements(n, n), z, R)
       return(finish(.perm_count_stats(tp, t_ref),
                     function(s) s$n_ge / s$n_valid, "exact",
@@ -264,7 +274,7 @@ NULL
     out$status <- "window_inconsistent_overlap"; return(out)
   }
   N <- length(win$snp)
-  if (.log_placements(N, k) <= log(perm_exact_max)) {
+  if (.exact_feasible(N, k, perm_exact_max)) {
     tp <- .placement_stats(w_place, .ordered_placements(N, k), win$z, win$R)
     return(finish(.perm_count_stats(tp, t_ref),
                   function(s) s$n_ge / s$n_valid, "window_exact",
