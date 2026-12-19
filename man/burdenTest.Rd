@@ -11,8 +11,8 @@ burdenTest(
   sumStats,
   chr = NULL,
   pos = NULL,
-  a1,
-  a2,
+  a1 = NULL,
+  a2 = NULL,
   a1_mod = "ALT",
   a2_mod = "REF",
   snpName = "SNP",
@@ -44,7 +44,10 @@ a list with \code{R} (such a matrix) and \code{alleles} (a data.frame
 with columns SNP, coded, other giving the allele each row/column of
 \code{R} counts). With alleles, \code{R} is reoriented to the model's
 counted allele as \code{D R D} with per-SNP signs; a bare matrix is
-taken as already aligned to the model's counted allele.}
+taken as already aligned to the model's counted allele. A sparse
+\code{Matrix} panel is subset to the candidate model SNPs by name
+before densifying. The matrix must be square with non-missing,
+non-empty SNP names and finite values.}
 
 \item{gene}{character, gene name}
 
@@ -67,9 +70,12 @@ taken as already aligned to the model's counted allele.}
 
 \item{Z}{character, colnames in sumStats that keeps the Z score}
 
-\item{beta}{character, colnames in sumStats that keeps the effect size}
+\item{beta}{character, colnames in sumStats that keeps the effect size.
+Used only when \code{Z} is NULL.}
 
-\item{se}{character, colnames in sumStats that keeps the standard error}
+\item{se}{character, colnames in sumStats that keeps the standard error.
+Used only when \code{Z} is NULL; an explicit \code{Z} takes precedence
+and \code{beta}/\code{se} are then ignored.}
 
 \item{featureName}{character, colname in model that keeps the feature name}
 
@@ -80,7 +86,9 @@ taken as already aligned to the model's counted allele.}
 \item{nperms}{numeric, number of permutations}
 
 \item{usePos}{logical, use SNP positions vs. SNP ids. Only for inputs on
-a verified common build; allele checks still apply.}
+a verified common build; allele checks still apply. Chromosome labels
+are used verbatim, so model, GWAS and LD names must agree on them
+exactly (e.g. all \code{"chr1"} or all \code{"1"}).}
 
 \item{perm_method}{character, permutation null: \code{"selected"} (the
 default; weights reorder among the model's own SNPs) or
@@ -89,8 +97,10 @@ see \code{window}). The window method never falls back to
 \code{"selected"}: unavailable or incomplete windows give
 \code{permute.P = NA} with an explicit \code{perm_status}.}
 
-\item{perm_seed}{integer or NULL, seed for random permutation draws.
-NULL draws from the current RNG state.}
+\item{perm_seed}{integer or NULL, seed for random permutation draws, a
+single integer in \code{[0, 2147483647]}. NULL draws from the current
+RNG state (which is left advanced); a given seed leaves the caller's
+RNG state unchanged.}
 
 \item{window}{for \code{perm_method = "window"}: a list with \code{snp},
 \code{z} and \code{R} giving the window SNPs, their GWAS Z scores and
@@ -121,8 +131,10 @@ the model's counted allele, so allele columns may be absent and no
 sign flips are applied. Default FALSE: missing allele metadata is an
 error.}
 
-\item{perm_exact_max}{int, exact enumeration is used when the number of
-placements/permutations is at most this.}
+\item{perm_exact_max}{numeric, exact enumeration is used when the number
+of placements/permutations is at most this and the placement matrix
+stays below 1e7 entries; larger requests use Monte Carlo draws instead
+(reported as \code{"random"}/\code{"window_random"}).}
 }
 \value{
 data.frame with results for burden and permutation tests. The
@@ -158,6 +170,18 @@ chromosome was complemented, mirroring the mapping pipeline; without
 positions the fallback is the group-majority rule (drop in groups whose
 matched non-palindromic SNPs are mostly complemented). \code{"keep"}
 keeps palindromes with the naive sign and \code{"drop"} drops them all.
-Missing allele metadata is an error unless \code{prealigned = TRUE},
+Chromosome labels \code{"chr1"} and \code{"1"} group together for this
+rule. Missing allele metadata is an error unless \code{prealigned = TRUE},
 which asserts the GWAS Z scores already count the model's allele.
+SNP keys are trimmed of surrounding whitespace; missing or empty model
+keys are an error, and GWAS rows whose key can never match a model SNP
+are ignored. Duplicate keys are collapsed only when every compared
+field (weight, alleles, Z/SE and coordinates) agrees. Numeric fields
+(Z, beta, SE, weights, R2, positions) may be factors; they are read
+through their character labels, never through factor level codes.
+A single call tests a single feature: a legacy model table whose
+feature column (the one named by \code{featureName} when present)
+holds more than one identifier -- including a mix of an identifier
+and \code{NA} -- is an error instead of pooling weights across
+features; \code{burdenTest_all()} remains the multi-transcript path.
 }

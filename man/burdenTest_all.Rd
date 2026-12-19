@@ -11,8 +11,8 @@ burdenTest_all(
   sumStats,
   chr = NULL,
   pos = NULL,
-  a1,
-  a2,
+  a1 = NULL,
+  a2 = NULL,
   snpName = "SNP",
   Z = NULL,
   beta = NULL,
@@ -55,9 +55,12 @@ burdenTest_all(
 
 \item{Z}{character, colnames in sumStats that keeps the Z score}
 
-\item{beta}{character, colnames in sumStats that keeps the effect size}
+\item{beta}{character, colnames in sumStats that keeps the effect size.
+Used only when \code{Z} is NULL.}
 
-\item{se}{character, colnames in sumStats that keeps the standard error}
+\item{se}{character, colnames in sumStats that keeps the standard error.
+Used only when \code{Z} is NULL; an explicit \code{Z} takes precedence
+and \code{beta}/\code{se} are then ignored.}
 
 \item{R2cutoff}{numeric, predictive R2 cutoff}
 
@@ -82,8 +85,10 @@ see \code{window}). The window method never falls back to
 \code{"selected"}: unavailable or incomplete windows give
 \code{permute.P = NA} with an explicit \code{perm_status}.}
 
-\item{perm_seed}{integer or NULL, seed for random permutation draws.
-NULL draws from the current RNG state.}
+\item{perm_seed}{integer or NULL, seed for random permutation draws, a
+single integer in \code{[0, 2147483647]}. NULL draws from the current
+RNG state (which is left advanced); a given seed leaves the caller's
+RNG state unchanged.}
 
 \item{window}{for \code{perm_method = "window"}: a list with \code{snp},
 \code{z} and \code{R} giving the window SNPs, their GWAS Z scores and
@@ -114,8 +119,10 @@ the model's counted allele, so allele columns may be absent and no
 sign flips are applied. Default FALSE: missing allele metadata is an
 error.}
 
-\item{perm_exact_max}{int, exact enumeration is used when the number of
-placements/permutations is at most this.}
+\item{perm_exact_max}{numeric, exact enumeration is used when the number
+of placements/permutations is at most this and the placement matrix
+stays below 1e7 entries; larger requests use Monte Carlo draws instead
+(reported as \code{"random"}/\code{"window_random"}).}
 }
 \value{
 data.frame with burden test results for all transcripts
