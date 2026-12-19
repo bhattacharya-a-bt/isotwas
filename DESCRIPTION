@@ -32,7 +32,6 @@ Imports:
     rtracklayer,
     S4Vectors,
     ACAT (>= 0.91),
-    boot,
     bigsnpr,
     caret,
     condMVNorm,

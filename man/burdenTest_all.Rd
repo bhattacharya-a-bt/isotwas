@@ -21,7 +21,17 @@ burdenTest_all(
   alpha = 2.5e-06,
   nperms = 1000,
   usePos = FALSE,
-  verbose = FALSE
+  verbose = FALSE,
+  a1_mod = "ALT",
+  a2_mod = "REF",
+  featureName = "Feature",
+  perm_method = c("selected", "window"),
+  perm_seed = NULL,
+  window = NULL,
+  ld_alleles = NULL,
+  palindromic = c("nearest", "keep", "drop"),
+  prealigned = FALSE,
+  perm_exact_max = 10000L
 )
 }
 \arguments{
@@ -58,6 +68,44 @@ burdenTest_all(
 \item{usePos}{logical, use SNP positions vs. SNP ids}
 
 \item{verbose}{logical, print progress}
+
+\item{a1_mod}{character, colnames in model that keeps the counted allele}
+
+\item{a2_mod}{character, colnames in model that keeps the other allele}
+
+\item{featureName}{character, colname in model that keeps the feature name}
+
+\item{perm_method}{character, permutation null: \code{"selected"} (the
+default; weights reorder among the model's own SNPs) or
+\code{"window"} (weights are placed on SNPs of a full training window;
+see \code{window}). The window method never falls back to
+\code{"selected"}: unavailable or incomplete windows give
+\code{permute.P = NA} with an explicit \code{perm_status}.}
+
+\item{perm_seed}{integer or NULL, seed for random permutation draws.
+NULL draws from the current RNG state.}
+
+\item{window}{for \code{perm_method = "window"}: a list with \code{snp},
+\code{z} and \code{R} giving the window SNPs, their GWAS Z scores and
+the window LD matrix (NxN, SNP dimnames). \code{z} and \code{R} must
+be aligned to a common coded allele per SNP; supply \code{coded} and
+\code{other} (or \code{alleles}) to have the weights reoriented to
+that coding, otherwise the window is taken as already aligned to the
+model's counted allele. Every retained model SNP must be present.}
+
+\item{ld_alleles}{data.frame or NULL, SNP/coded/other map for a bare
+matrix \code{ld} (see \code{ld}).}
+
+\item{palindromic}{character, handling of A/T and C/G SNPs: \code{"nearest"}
+(default), \code{"keep"} or \code{"drop"}; see Details.}
+
+\item{prealigned}{logical, TRUE asserts the GWAS Z scores already count
+the model's counted allele, so allele columns may be absent and no
+sign flips are applied. Default FALSE: missing allele metadata is an
+error.}
+
+\item{perm_exact_max}{int, exact enumeration is used when the number of
+placements/permutations is at most this.}
 }
 \value{
 data.frame with burden test results for all transcripts

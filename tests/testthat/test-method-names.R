@@ -67,8 +67,10 @@ test_that("every fitting function's label is one of the known methods", {
     # The univariate leaves are members of the `univariate` ensemble rather
     # than comparison columns in their own right, and "best" is the assembled
     # model. Everything else must be a column.
+    # "selected"/"window" are burdenTest()'s permutation methods, caught by
+    # the same regex on its internal row builder's perm_method default.
     leaves <- c("univariate_enet", "univariate_blup", "univariate_susie",
-                "best", "mean", "replicates")
+                "best", "mean", "replicates", "selected", "window")
     labels <- setdiff(labels, leaves)
 
     expect_true(all(labels %in% isotwas_methods()),

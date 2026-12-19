@@ -1,0 +1,193 @@
+# Pair harmonization in burdenTest(): the GWAS effect/other pair is compared
+# with the model's counted/other pair (equal, complemented, swapped or
+# complemented-and-swapped), palindromes follow the nearest-neighbour rule,
+# and LD supplied with its own coded alleles is sign-transformed.
+
+test_that("the four pair relationships get the right signs (model T/C counting T)", {
+  one <- function(a1, a2) {
+    run_burden(bmod("rs1", 1, "T", "C"), bgwas("rs1", a1, a2, 2), bld("rs1"))
+  }
+  expect_equal(one("T", "C")$Z, 2)    # aligned
+  expect_equal(one("C", "T")$Z, -2)   # swapped
+  expect_equal(one("A", "G")$Z, 2)    # complemented
+  expect_equal(one("G", "A")$Z, -2)   # complemented and swapped
+  bad <- one("A", "C")                # incompatible pair
+  expect_equal(bad$status, "untestable")
+  expect_true(is.na(bad$Z))
+  expect_equal(bad$n_allele_incompatible, 1L)
+  expect_match(bad$reason, "no_usable_snps", fixed = TRUE)
+})
+
+test_that("mixed-sign failure: complemented SNPs no longer flip the burden", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  # rs1 aligned, rs2 the same variant on the other strand: both count T.
+  ss <- bgwas(c("rs1", "rs2"), c("T", "A"), c("C", "G"), c(2, 2))
+  r <- run_burden(mod, ss, bld(c("rs1", "rs2")))
+  expect_equal(r$Z, 4 / sqrt(2))
+  expect_equal(r$n_aligned, 1L); expect_equal(r$n_complemented, 1L)
+  # Clean aligned inputs reproduce the pre-fix Z and P exactly.
+  ss_clean <- bgwas(c("rs1", "rs2"), c("T", "T"), c("C", "C"), c(2, 2))
+  r2 <- run_burden(mod, ss_clean, bld(c("rs1", "rs2")))
+  expect_equal(r2$Z, r$Z); expect_equal(r2$P, r$P)
+})
+
+test_that("invariance: row order, random complements, swaps with Z negation", {
+  mod <- bmod(c("rs1", "rs2", "rs3"), c(1, -0.5, 2), rep("T", 3), rep("C", 3))
+  ss <- bgwas(c("rs1", "rs2", "rs3"), c("T", "C", "T"), c("C", "T", "C"),
+              c(2, 3, -1))
+  R <- matrix(c(1, .4, .1, .4, 1, .2, .1, .2, 1), 3, 3)
+  ld <- bld(mod$SNP, R)
+  base <- run_burden(mod, ss, ld)
+  # shuffle both tables
+  sh <- run_burden(mod[c(3, 1, 2), ], ss[c(2, 3, 1), ], ld)
+  expect_equal(sh$Z, base$Z)
+  # complement rs1 and rs3 (effect allele complemented too)
+  comp <- function(a) unname(c(A = "T", T = "A", C = "G", G = "C")[a])
+  ss2 <- ss; ss2$A1[c(1, 3)] <- comp(ss$A1[c(1, 3)]); ss2$A2[c(1, 3)] <- comp(ss$A2[c(1, 3)])
+  expect_equal(run_burden(mod, ss2, ld)$Z, base$Z)
+  # swap rs2 alleles and negate its Z
+  ss3 <- ss; ss3$A1[2] <- ss$A2[2]; ss3$A2[2] <- ss$A1[2]; ss3$Z[2] <- -ss$Z[2]
+  expect_equal(run_burden(mod, ss3, ld)$Z, base$Z)
+})
+
+test_that("signed LD: a panel coding the opposite allele is sign-transformed", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(c("rs1", "rs2"), c("T", "T"), c("C", "C"), c(2, 2))
+  R_panel <- matrix(c(1, -0.5, -0.5, 1), 2, 2)
+  ld <- bld(c("rs1", "rs2"), R_panel)
+  # panel counts C at rs2 (the model's other allele): R_model off-diag = +0.5
+  alleles <- data.frame(SNP = c("rs1", "rs2"), coded = c("T", "C"),
+                        other = c("C", "T"), stringsAsFactors = FALSE)
+  r <- run_burden(mod, ss, list(R = ld, alleles = alleles))
+  expect_equal(r$Z, 4 / sqrt(3))
+  r2 <- run_burden(mod, ss, ld, ld_alleles = alleles)
+  expect_equal(r2$Z, 4 / sqrt(3))
+  # a bare matrix keeps the documented prealigned contract
+  expect_equal(run_burden(mod, ss, ld)$Z, 4)
+  # an LD allele pair that matches neither model allele drops the SNP
+  bad <- alleles; bad$coded[2] <- "A"; bad$other[2] <- "G"
+  r3 <- run_burden(mod, ss, list(R = ld, alleles = bad))
+  expect_equal(r3$n_ld_allele_mismatch, 1L); expect_equal(r3$nSNP_used, 1L)
+})
+
+test_that("palindromes: dropped next to a complemented neighbour, kept otherwise", {
+  mod <- bmod(c("rsL", "rsP", "rsR"), c(1, 10, 1),
+              c("T", "A", "T"), c("C", "T", "C"),
+              chr = "1", pos = c(100, 200, 300))
+  ss <- bgwas(c("rsL", "rsP", "rsR"),
+              c("A", "A", "T"),          # rsL complemented, rsP palindrome, rsR aligned
+              c("G", "T", "C"), c(2, 2, 2))
+  ld <- bld(mod$SNP)
+  r <- run_burden(mod, ss, ld, chr = "Chromosome", pos = "Position")
+  expect_equal(r$n_palindromic_dropped, 1L)
+  expect_equal(r$Z, 4 / sqrt(2))
+  expect_equal(r$w2_frac_used, 2 / 102)
+  # strict and lax policies
+  expect_equal(run_burden(mod, ss, ld, chr = "Chromosome", pos = "Position",
+                          palindromic = "keep")$Z, 24 / sqrt(102))
+  rd <- run_burden(mod, ss, ld, chr = "Chromosome", pos = "Position",
+                   palindromic = "drop")
+  expect_equal(rd$n_palindromic_dropped, 1L); expect_equal(rd$Z, 4 / sqrt(2))
+  # no positions anywhere: group majority is tied (1 of 2 complemented), so
+  # the palindrome is kept and flagged unresolved
+  mod0 <- bmod(mod$SNP, mod$Weight, mod$ALT, mod$REF)
+  r0 <- run_burden(mod0, ss, ld)
+  expect_equal(r0$n_palindromic_unresolved, 1L)
+  expect_equal(r0$n_palindromic_dropped, 0L)
+  expect_equal(r0$nSNP_used, 3L)
+})
+
+test_that("coverage counts partition the input SNPs", {
+  mod <- bmod(paste0("rs", 1:4), c(1, 2, 3, 4), rep("T", 4), rep("C", 4))
+  ss <- bgwas(c("rs2", "rs3", "rs4"), c("T", "A", "T"), c("C", "C", "C"),
+              c(1, 1, 1))  # rs1 absent from GWAS; rs3 incompatible (A/C vs T/C)
+  r <- run_burden(mod, ss, bld(mod$SNP))
+  expect_equal(r$nSNP_input, 4L); expect_equal(r$nSNP_used, 2L)
+  expect_equal(r$n_not_in_gwas, 1L); expect_equal(r$n_allele_incompatible, 1L)
+  expect_equal(r$w2_frac_used, (2^2 + 4^2) / sum(c(1, 2, 3, 4)^2))
+  expect_equal(r$status, "ok")
+  # legacy result access is unchanged
+  expect_identical(colnames(r)[1:7],
+                   c("Gene", "Feature", "Z", "P", "permute.P", "topSNP", "topSNP.P"))
+})
+
+test_that("missing alleles fail clearly; prealigned=TRUE opts out explicitly", {
+  mod <- bmod("rs1", 1, "T", "C"); mod$ALT <- NULL; mod$REF <- NULL
+  ss <- bgwas("rs1", "A", "G", 2)
+  expect_error(run_burden(mod, ss, bld("rs1")), "missing allele metadata")
+  r <- run_burden(mod, ss, bld("rs1"), prealigned = TRUE)
+  expect_equal(r$Z, 2)  # asserted already aligned: no flip applied
+})
+
+test_that("beta/se, custom columns, usePos and converted models all harmonize", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- data.frame(SNP = mod$SNP, A1 = c("A", "T"), A2 = c("G", "C"),
+                   BETA = c(4, 4), SE = c(2, 2), stringsAsFactors = FALSE)
+  r <- burdenTest(mod, bld(mod$SNP), "G", ss, a1 = "A1", a2 = "A2",
+                  beta = "BETA", se = "SE", alpha = 1)
+  expect_equal(r$Z, 4 / sqrt(2))
+
+  mod2 <- data.frame(Feature = "tx1", SNP = mod$SNP, Weight = 1, R2 = .5,
+                     EA = c("T", "T"), OA = c("C", "C"), stringsAsFactors = FALSE)
+  ss2 <- data.frame(id = mod$SNP, eff = c("A", "T"), oth = c("G", "C"),
+                    zz = c(2, 2), stringsAsFactors = FALSE)
+  r2 <- burdenTest(mod2, bld(mod$SNP), "G", ss2, a1 = "eff", a2 = "oth",
+                   a1_mod = "EA", a2_mod = "OA", snpName = "id", Z = "zz",
+                   alpha = 1)
+  expect_equal(r2$Z, 4 / sqrt(2))
+
+  mod3 <- data.frame(Feature = "tx1", SNP = c("rs1", "rs2"),
+                     Chromosome = "1", Position = c(100, 200),
+                     Weight = 1, R2 = .5, ALT = c("T", "T"), REF = c("C", "C"),
+                     stringsAsFactors = FALSE)
+  ss3 <- data.frame(Chr = "1", Pos = c(100, 200), A1 = c("A", "T"),
+                    A2 = c("G", "C"), Z = c(2, 2), stringsAsFactors = FALSE)
+  ld3 <- bld(c("1:100", "1:200"))
+  r3 <- burdenTest(mod3, ld3, "G", ss3, chr = "Chr", pos = "Pos", a1 = "A1",
+                   a2 = "A2", Z = "Z", usePos = TRUE, alpha = 1)
+  expect_equal(r3$Z, 4 / sqrt(2))
+
+  tx <- create_transcript_model("tx1",
+    data.frame(SNP = mod$SNP, Weight = 1, ALT = c("T", "T"),
+               REF = c("C", "C"), stringsAsFactors = FALSE), .5, .01, c(1, 1))
+  r4 <- run_burden(tx, bgwas(mod$SNP, c("A", "T"), c("G", "C"), c(2, 2)),
+                   bld(mod$SNP))
+  expect_equal(r4$Z, 4 / sqrt(2))
+})
+
+test_that("invalid Z/SE and conflicting duplicates are handled explicitly", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- data.frame(SNP = mod$SNP, A1 = "T", A2 = "C", BETA = c(2, 2),
+                   SE = c(1, 0), stringsAsFactors = FALSE)
+  r <- burdenTest(mod, bld(mod$SNP), "G", ss, a1 = "A1", a2 = "A2",
+                  beta = "BETA", se = "SE", alpha = 1)
+  expect_equal(r$n_invalid_z, 1L); expect_equal(r$nSNP_used, 1L)
+
+  ss_dup <- rbind(bgwas("rs1", "T", "C", 2), bgwas("rs1", "T", "C", 3))
+  expect_error(run_burden(bmod("rs1", 1, "T", "C"), ss_dup, bld("rs1")),
+               "conflicting duplicate")
+  ss_same <- rbind(bgwas("rs1", "T", "C", 2), bgwas("rs1", "T", "C", 2))
+  expect_equal(run_burden(bmod("rs1", 1, "T", "C"), ss_same, bld("rs1"))$Z, 2)
+})
+
+test_that("non-positive w'Rw is untestable, not NaN", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 2))
+  ld <- bld(mod$SNP, matrix(c(1, -2, -2, 1), 2, 2))
+  r <- run_burden(mod, ss, ld)
+  expect_equal(r$status, "untestable")
+  expect_match(r$reason, "nonpositive_variance", fixed = TRUE)
+  expect_true(is.na(r$Z))
+})
+
+test_that("selected permutations count ties exactly; 1-SNP marks not_testable", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 0))
+  r <- run_burden(mod, ss, bld(mod$SNP))
+  expect_equal(r$perm_status, "exact"); expect_equal(r$perm_B, 2L)
+  expect_equal(r$permute.P, 1)  # both permutations tie the observed statistic
+  one <- run_burden(bmod("rs1", 1, "T", "C"), bgwas("rs1", "T", "C", 5),
+                    bld("rs1"))
+  expect_true(is.na(one$permute.P))
+  expect_equal(one$perm_status, "not_testable")
+})

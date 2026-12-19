@@ -23,7 +23,14 @@ burdenTest(
   R2cutoff = 0.01,
   alpha = 2.5e-06,
   nperms = 1000,
-  usePos = FALSE
+  usePos = FALSE,
+  perm_method = c("selected", "window"),
+  perm_seed = NULL,
+  window = NULL,
+  ld_alleles = NULL,
+  palindromic = c("nearest", "keep", "drop"),
+  prealigned = FALSE,
+  perm_exact_max = 10000L
 )
 }
 \arguments{
@@ -32,7 +39,12 @@ burdenTest(
 - A single transcript model from isotwas_model$transcripts$<name>
 - An isotwas_model object (will use first transcript)}
 
-\item{ld}{matrix, ld reference matrix with SNP names as row/colnames}
+\item{ld}{matrix, ld reference matrix with SNP names as row/colnames, or
+a list with \code{R} (such a matrix) and \code{alleles} (a data.frame
+with columns SNP, coded, other giving the allele each row/column of
+\code{R} counts). With alleles, \code{R} is reoriented to the model's
+counted allele as \code{D R D} with per-SNP signs; a bare matrix is
+taken as already aligned to the model's counted allele.}
 
 \item{gene}{character, gene name}
 
@@ -42,13 +54,14 @@ burdenTest(
 
 \item{pos}{character, colnames in sumStats that keeps the position}
 
-\item{a1}{character, colnames in sumStats that keeps the ALT allele}
+\item{a1}{character, colnames in sumStats that keeps the ALT allele
+(the effect allele)}
 
 \item{a2}{character, colnames in sumStats that keeps the REF allele}
 
-\item{a1_mod}{character, colnames in model that keeps the ALT allele}
+\item{a1_mod}{character, colnames in model that keeps the counted allele}
 
-\item{a2_mod}{character, colnames in model that keeps the REF allele}
+\item{a2_mod}{character, colnames in model that keeps the other allele}
 
 \item{snpName}{character, colnames in sumStats that keeps the SNP id}
 
@@ -66,13 +79,72 @@ burdenTest(
 
 \item{nperms}{numeric, number of permutations}
 
-\item{usePos}{logical, use SNP positions vs. SNP ids}
+\item{usePos}{logical, use SNP positions vs. SNP ids. Only for inputs on
+a verified common build; allele checks still apply.}
+
+\item{perm_method}{character, permutation null: \code{"selected"} (the
+default; weights reorder among the model's own SNPs) or
+\code{"window"} (weights are placed on SNPs of a full training window;
+see \code{window}). The window method never falls back to
+\code{"selected"}: unavailable or incomplete windows give
+\code{permute.P = NA} with an explicit \code{perm_status}.}
+
+\item{perm_seed}{integer or NULL, seed for random permutation draws.
+NULL draws from the current RNG state.}
+
+\item{window}{for \code{perm_method = "window"}: a list with \code{snp},
+\code{z} and \code{R} giving the window SNPs, their GWAS Z scores and
+the window LD matrix (NxN, SNP dimnames). \code{z} and \code{R} must
+be aligned to a common coded allele per SNP; supply \code{coded} and
+\code{other} (or \code{alleles}) to have the weights reoriented to
+that coding, otherwise the window is taken as already aligned to the
+model's counted allele. Every retained model SNP must be present.}
+
+\item{ld_alleles}{data.frame or NULL, SNP/coded/other map for a bare
+matrix \code{ld} (see \code{ld}).}
+
+\item{palindromic}{character, handling of A/T and C/G SNPs: \code{"nearest"}
+(default), \code{"keep"} or \code{"drop"}; see Details.}
+
+\item{prealigned}{logical, TRUE asserts the GWAS Z scores already count
+the model's counted allele, so allele columns may be absent and no
+sign flips are applied. Default FALSE: missing allele metadata is an
+error.}
+
+\item{perm_exact_max}{int, exact enumeration is used when the number of
+placements/permutations is at most this.}
 }
 \value{
-data.frame with results for burden and permutation tests
+data.frame with results for burden and permutation tests. The
+  first columns are the legacy \code{Gene, Feature, Z, P, permute.P,
+  topSNP, topSNP.P}; further columns report \code{status} ("ok" or
+  "untestable", with \code{reason}), the permutation method/status/draws
+  (\code{perm_method, perm_status, perm_B, perm_mc_se, perm_seed,
+  perm_window_n}), retained SNP counts by drop reason and the retained
+  weight coverage \code{w2_frac_used}. Permutation P-values count ties
+  (\code{>=}). An untestable feature (no usable SNPs, non-positive
+  \eqn{w'Rw}, or R2 at/below the cutoff) returns the same columns with
+  NA statistics rather than a character message.
 }
 \description{
 The function takes in a gene expression model (either legacy format or
 new isotwas_model format) and GWAS summary statistics and carries out
 the weighted burden Z-test for a trait.
+}
+\details{
+GWAS alleles are harmonized to the model's counted allele by comparing
+the whole allele pair, not just the effect allele: equal pairs align
+(sign +1 if the effect allele is the counted one, -1 if swapped),
+complementary pairs (the same variant read from the other strand,
+common between GRCh37 and GRCh38 panels) align the same way after
+complementing, and any other pair is incompatible and dropped.
+Palindromic pairs (A/T, C/G) cannot be oriented from their letters, so
+by default (\code{palindromic = "nearest"}) a palindromic SNP is dropped
+when the nearest matched non-palindromic SNP on either side within its
+chromosome was complemented, mirroring the mapping pipeline; without
+positions the fallback is the group-majority rule (drop in groups whose
+matched non-palindromic SNPs are mostly complemented). \code{"keep"}
+keeps palindromes with the naive sign and \code{"drop"} drops them all.
+Missing allele metadata is an error unless \code{prealigned = TRUE},
+which asserts the GWAS Z scores already count the model's allele.
 }
