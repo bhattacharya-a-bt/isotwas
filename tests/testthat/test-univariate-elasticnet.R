@@ -53,12 +53,10 @@ test_that("parallel and serial differ at the same seed, by design", {
     d <- withr::with_seed(32, mk_xy(n = 60, p = 20, q = 2))
 
     fit <- function(par, nested) {
-        run <- function() {
-            univariate_elasticnet(X = d$X, Y = d$Y, Omega = NULL,
-                                  nfolds = 3, verbose = FALSE, par = par,
-                                  n.cores = if (par) 2 else NULL, seed = 7)
-        }
-        m <- if (nested) run() else .unnested(run())
+        m <- univariate_elasticnet(X = d$X, Y = d$Y, Omega = NULL,
+                                   nfolds = 3, verbose = FALSE, par = par,
+                                   n.cores = if (par) 2 else NULL, seed = 7,
+                                   cv_mode = if (nested) "nested" else "plain")
         vapply(m$transcripts, `[[`, numeric(1), "r2")
     }
 

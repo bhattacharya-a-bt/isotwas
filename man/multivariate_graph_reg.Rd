@@ -23,7 +23,8 @@ multivariate_graph_reg(
   n.cores = NULL,
   r2_method = c("refit", "oos"),
   floor_r2 = FALSE,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -75,6 +76,11 @@ versions did. Default FALSE.}
 training-row indices per fold, or a vector of fold labels 1..K, one per
 sample. NULL (the default) draws them from \code{seed} as before;
 compute_isotwas passes every method the same folds.}
+
+\item{cv_mode}{character, cross-validation scoring mode: "plain" (the
+default) reuses the held-out predictions of the tuning cross-validation
+itself; "nested" reruns the whole tuning procedure within each outer
+fold and scores those predictions. See Details.}
 }
 \value{
 isotwas_model object containing:
@@ -101,7 +107,7 @@ with D being the degree matrix (diagonal with row sums of S).
 The graph penalty encourages isoforms with high similarity to have similar
 coefficient vectors across SNPs.
 
-The cross-validated R-squared comes from nested cross-validation:
+With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
   each fold chooses lambda1 and lambda_graph by cross-validation within its
   own training samples, and predicts its held-out samples with that fit. The
   weights are the fit to all samples.

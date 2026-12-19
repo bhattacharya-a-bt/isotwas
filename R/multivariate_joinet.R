@@ -20,6 +20,11 @@
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
 #'   They are the external folds; the inner folds are drawn within them.
+#' @param cv_mode character, accepted for interface consistency ("plain"
+#'   default or "nested"). The external cross-validation already refits
+#'   the whole joinet procedure, tuning included, on each external
+#'   training set, so its predictions are outer-fold scores in either mode
+#'   and no extra nesting level is applied.
 #'
 #' @details
 #' joinet is the most expensive method at moderate transcript counts, and most
@@ -46,7 +51,9 @@ multivariate_joinet <- function(X,
                                 tx_names = NULL,
                                 seed,
                                 nfolds.int = 10,
-                                folds = NULL){
+                                folds = NULL,
+                                cv_mode = c("plain", "nested")){
+                                cv_mode <- match.arg(cv_mode)
 
   if (!is.null(colnames(Y))){
     tx_names = colnames(Y)
@@ -108,6 +115,8 @@ multivariate_joinet <- function(X,
     n_snps = ncol(X)
   )
 
+  result$nested_cv <- FALSE
+  result$cv_mode <- cv_mode
   result <- .drop_null_fits(result, Y)
 
   return(result)

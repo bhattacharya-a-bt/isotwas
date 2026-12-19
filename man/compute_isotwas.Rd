@@ -35,7 +35,8 @@ compute_isotwas(
   sgl_nlambda = 20,
   shared_folds = TRUE,
   folds = NULL,
-  univariate_methods = c("enet", "blup", "susie")
+  univariate_methods = c("enet", "blup", "susie"),
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -127,14 +128,29 @@ sample. They override nfolds and shared_folds.}
 and 'susie' (\code{univariate_susie}). The default is all three. Also
 applies to a single transcript, which is fitted by the univariate
 methods only.}
+
+\item{cv_mode}{character, cross-validation scoring mode for every tuned
+method: "plain" (the default) reuses the held-out predictions of the
+tuning cross-validation itself, so no outer refits are run; "nested"
+reruns each method's whole tuning procedure within each outer fold
+and scores those predictions. It is passed explicitly to every fitter
+(no package-global flag needs setting); the recursion guard inside
+nested refits still forces their inner fits to plain scoring. The
+requested and effective modes are recorded as \code{cv_mode_requested}
+and \code{cv_mode} on the result. Methods with no cross-fold tuning
+(BLUP, SuSiE, and joinet, whose external folds already refit the whole
+procedure) score the same in either mode; the transcript-to-gene fit
+and the mrce_lasso Omegas (estimated once from all samples) are
+non-nested stages in both modes. See Details.}
 }
 \value{
 an isotwas_result. Its \code{comparison} table holds each method's
   cross-validated R-squared as the method reported it. Selection scores a
   model that selected no SNPs as described in Details, so a method can show
   the highest R-squared in \code{comparison} without being selected.
-  \code{univariate_methods} records the univariate fitters used, and
-  \code{nested_cv} that the scores are nested.
+  \code{univariate_methods} records the univariate fitters used,
+  \code{nested_cv} that the scores are nested, and \code{cv_mode} /
+  \code{cv_mode_requested} the effective and requested scoring modes.
 }
 \description{
 The function runs multivariate regression models for a set of transcripts
@@ -150,12 +166,21 @@ correlated with expression scores 0 and its model is emptied. A model that
 selected no SNPs scores -Inf, and a transcript for which every model is
 empty is labelled NA.
 
-The cross-validated predictions are nested: in each fold, a method's
-tuning (its penalties and alpha, spls's K and eta, mrce_lasso's lambda and
-Omega, the stacking weights) is chosen by cross-validation within the
-fold's training samples, and that fit predicts the held-out samples. The
-weights are the fit to all samples. The Omegas that mrce_lasso chooses
-among are estimated once, from all samples' expression.
+With \code{cv_mode = "nested"}, the cross-validated predictions are
+nested: in each fold, a method's tuning (its penalties and alpha, spls's
+K and eta, mrce_lasso's lambda and Omega, the stacking weights) is chosen
+by cross-validation within the fold's training samples, and that fit
+predicts the held-out samples. The weights are the fit to all samples in
+either mode, so with fixed seed, folds and method set the full-sample
+coefficients do not change with \code{cv_mode}; the scores, the winning
+method per transcript and any downstream transcript-to-gene weights can.
+The Omegas that mrce_lasso chooses among are estimated once, from all
+samples' expression, in both modes, and the transcript-to-gene model is
+fitted (by its own plain tuning cross-validation) to whichever
+predictions the mode produced, so neither mode is an end-to-end
+independent validation. BLUP and SuSiE tune nothing across folds and
+joinet's external folds already refit its whole procedure, so those
+scores are the same in both modes.
 
 \code{r2_scale = 'legacy'} reproduces the scoring rules of earlier
 versions. mrce_lasso, sgl, mtlasso, stacking and graph_reg score the

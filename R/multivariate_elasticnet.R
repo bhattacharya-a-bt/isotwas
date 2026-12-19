@@ -19,11 +19,15 @@
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
 #'   All three alphas then use these folds.
-#' @details The cross-validated R-squared comes from nested cross-validation:
+#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses lambda and each transcript's alpha by cross-validation
 #'   within its own training samples, and predicts its held-out samples with
 #'   that fit. The weights are the fit to all samples.
 #'
+#' @param cv_mode character, cross-validation scoring mode: "plain" (the
+#'   default) reuses the held-out predictions of the tuning cross-validation
+#'   itself; "nested" reruns the whole tuning procedure within each outer
+#'   fold and scores those predictions. See Details.
 #' @return data frame of elastic net, lasso, and LMM based predictions
 #'
 #' @importFrom glmnet cv.glmnet
@@ -44,7 +48,9 @@ multivariate_elasticnet <- function(X,
                                     n.cores = NULL,
                                     tx_names = NULL,
                                     seed,
-                                    folds = NULL){
+                                    folds = NULL,
+                                    cv_mode = c("plain", "nested")){
+                                    cv_mode <- match.arg(cv_mode)
 
     if (!is.null(colnames(Y))){
         tx_names = colnames(Y)
@@ -172,8 +178,9 @@ multivariate_elasticnet <- function(X,
       n_snps = ncol(X)
     )
     result$coef <- coef_mat
-    nested <- .nesting_on()
+    nested <- .cv_nested(cv_mode)
     result$nested_cv <- FALSE
+    result$cv_mode <- if (nested) "nested" else "plain"
 
     if (nested) {
         # lambda and alpha chosen on each fold's training samples (see
@@ -182,7 +189,7 @@ multivariate_elasticnet <- function(X,
                 else folds$train
         refit = function(X_tr, Y_tr, foldid, s) {
             multivariate_elasticnet(X_tr, Y_tr, Omega = Omega, scale = FALSE,
-                                    verbose = FALSE, seed = s, folds = foldid)$coef
+                                    verbose = FALSE, seed = s, folds = foldid, cv_mode = "plain")$coef
         }
         result = .nest_cv(result, X, Ym, train, refit, seed,
                           par = par, n.cores = n.cores)

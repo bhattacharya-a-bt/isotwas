@@ -21,7 +21,7 @@
 #'   compute_isotwas passes every method the same folds.
 #'   They replace the nfolds_stack folds for the stacking weights; the
 #'   3-fold tuning of the base learners is unchanged.
-#' @details The cross-validated R-squared comes from nested cross-validation:
+#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses the base learners' penalties and the stacking weights by
 #'   cross-validation within its own training samples, and predicts its held-
 #'   out samples with that fit. The weights are the fit to all samples.
@@ -35,6 +35,10 @@
 #'   compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.
 #' @param floor_r2 logical, clamp a negative R-squared to 0, as earlier
 #'   versions did. Default FALSE.
+#' @param cv_mode character, cross-validation scoring mode: "plain" (the
+#'   default) reuses the held-out predictions of the tuning cross-validation
+#'   itself; "nested" reruns the whole tuning procedure within each outer
+#'   fold and scores those predictions. See Details.
 #' @return isotwas_model object with stacked predictions
 #'
 #' @export
@@ -52,7 +56,9 @@ multivariate_stacking <- function(X,
                                    n.cores = 1,
                                    r2_method = c("refit", "oos"),
                                    floor_r2 = FALSE,
-                                   folds = NULL) {
+                                   folds = NULL,
+                                   cv_mode = c("plain", "nested")) {
+                                   cv_mode <- match.arg(cv_mode)
 
   r2_method <- match.arg(r2_method)
 
@@ -182,14 +188,14 @@ multivariate_stacking <- function(X,
                                  stack_weights[m_idx, ], "*")
   }
 
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   if (nested) {
     # The base learners' penalties and the stacking weights chosen on each
     # fold's training samples (see nested_cv.R)
     refit <- function(X_tr, Y_tr, foldid, s) {
       multivariate_stacking(X_tr, Y_tr, Omega = Omega,
                             base_methods = base_methods, seed = s,
-                            r2_method = r2_method, folds = foldid)$coef
+                            r2_method = r2_method, folds = foldid, cv_mode = "plain")$coef
     }
     final_preds <- .nested_cv_pred(X, Y, stack_folds, refit, seed,
                                    par = parallel, n.cores = n.cores)
@@ -236,6 +242,7 @@ multivariate_stacking <- function(X,
   result$stack_weights_matrix <- stack_weights
 
   result$nested_cv <- nested
+  result$cv_mode <- if (nested) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 
   return(result)

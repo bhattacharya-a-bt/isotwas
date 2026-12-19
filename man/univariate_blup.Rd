@@ -15,7 +15,8 @@ univariate_blup(
   n.cores = NULL,
   tx_names = NULL,
   seed,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -50,6 +51,11 @@ columns of \code{Y}; ignored if \code{Y} has column names}
 training-row indices per fold, or a vector of fold labels 1..K, one per
 sample. NULL (the default) draws them from \code{seed};
 compute_isotwas passes every method the same folds.}
+
+\item{cv_mode}{character, accepted for interface consistency with the
+tuned fitters ("plain" default or "nested"). BLUP has no tuned
+hyperparameter -- each fold refits the REML variances -- so its
+cross-validated predictions are the same in either mode.}
 }
 \value{
 an \code{isotwas_model} (see \code{\link{create_isotwas_model}})

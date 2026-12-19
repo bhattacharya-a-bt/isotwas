@@ -16,7 +16,8 @@ univariate_susie(
   n.cores = NULL,
   tx_names = NULL,
   seed,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -46,6 +47,11 @@ univariate_susie(
 training-row indices per fold, or a vector of fold labels 1..K, one per
 sample. NULL (the default) draws them from \code{seed} as before;
 compute_isotwas passes every method the same folds.}
+
+\item{cv_mode}{character, accepted for interface consistency with the
+tuned fitters ("plain" default or "nested"). SuSiE refits within each
+fold and tunes nothing across folds, so its cross-validated
+predictions are the same in either mode.}
 }
 \value{
 data frame of elastic net, lasso, and LMM based predictions

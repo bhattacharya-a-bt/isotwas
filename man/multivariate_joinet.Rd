@@ -17,7 +17,8 @@ multivariate_joinet(
   tx_names = NULL,
   seed,
   nfolds.int = 10,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -50,6 +51,12 @@ training-row indices per fold, or a vector of fold labels 1..K, one per
 sample. NULL (the default) draws them from \code{seed} as before;
 compute_isotwas passes every method the same folds.
 They are the external folds; the inner folds are drawn within them.}
+
+\item{cv_mode}{character, accepted for interface consistency ("plain"
+default or "nested"). The external cross-validation already refits
+the whole joinet procedure, tuning included, on each external
+training set, so its predictions are outer-fold scores in either mode
+and no extra nesting level is applied.}
 }
 \value{
 data frame of elastic net, lasso, and LMM based predictions

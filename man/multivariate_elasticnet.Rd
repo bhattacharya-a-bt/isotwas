@@ -16,7 +16,8 @@ multivariate_elasticnet(
   n.cores = NULL,
   tx_names = NULL,
   seed,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -47,6 +48,11 @@ training-row indices per fold, or a vector of fold labels 1..K, one per
 sample. NULL (the default) draws them from \code{seed} as before;
 compute_isotwas passes every method the same folds.
 All three alphas then use these folds.}
+
+\item{cv_mode}{character, cross-validation scoring mode: "plain" (the
+default) reuses the held-out predictions of the tuning cross-validation
+itself; "nested" reruns the whole tuning procedure within each outer
+fold and scores those predictions. See Details.}
 }
 \value{
 data frame of elastic net, lasso, and LMM based predictions
@@ -56,7 +62,7 @@ The function trains multivariate elastic net models for all
 isoform transcripts jointly
 }
 \details{
-The cross-validated R-squared comes from nested cross-validation:
+With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
   each fold chooses lambda and each transcript's alpha by cross-validation
   within its own training samples, and predicts its held-out samples with
   that fit. The weights are the fit to all samples.

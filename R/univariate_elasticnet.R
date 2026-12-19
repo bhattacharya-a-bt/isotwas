@@ -20,11 +20,15 @@
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
 #'   Every transcript then uses these folds.
-#' @details The cross-validated R-squared comes from nested cross-validation:
+#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses each transcript's lambda by cross-validation within its
 #'   own training samples, and predicts its held-out samples with that fit. The
 #'   weights are the fit to all samples. This applies to the gaussian family;
 #'   other families are scored by the cross-validation that tuned them.
+#' @param cv_mode character, cross-validation scoring mode: "plain" (the
+#'   default) reuses the held-out predictions of the tuning cross-validation
+#'   itself; "nested" reruns the whole tuning procedure within each outer
+#'   fold and scores those predictions. See Details.
 #'
 #' @return data frame of elastic net, lasso, and LMM based predictions
 #'
@@ -47,7 +51,14 @@ univariate_elasticnet <- function(X,
                                   n.cores = NULL,
                                   tx_names = NULL,
                                   seed,
-                                  folds = NULL){
+                                  folds = NULL,
+                                  cv_mode = c("plain", "nested")){
+                                  cv_mode <- match.arg(cv_mode)
+    if (identical(cv_mode, "nested") && .nesting_on() && family != 'gaussian') {
+        stop("cv_mode = 'nested' is not supported for family = '", family,
+             "': only the gaussian univariate elastic net implements nested ",
+             "scoring (use cv_mode = 'plain')")
+    }
 
     if (!is.null(colnames(Y))){
         tx_names = colnames(Y)
@@ -191,8 +202,9 @@ univariate_elasticnet <- function(X,
       n_snps = ncol(X)
     )
     result$coef <- coef_mat
-    nested <- .nesting_on() && family == 'gaussian'
+    nested <- .cv_nested(cv_mode) && family == 'gaussian'
     result$nested_cv <- FALSE
+    result$cv_mode <- if (nested) "nested" else "plain"
 
     if (nested) {
         # lambda chosen on each fold's training samples (see nested_cv.R);
@@ -202,7 +214,7 @@ univariate_elasticnet <- function(X,
         refit = function(X_tr, Y_tr, foldid, s) {
             univariate_elasticnet(X_tr, Y_tr, Omega = Omega, family = family,
                                   scale = FALSE, alpha = alpha,
-                                  verbose = FALSE, seed = s, folds = foldid)$coef
+                                  verbose = FALSE, seed = s, folds = foldid, cv_mode = "plain")$coef
         }
         result = .nest_cv(result, X, as.matrix(Y), train, refit, seed,
                           par = par, n.cores = n.cores)

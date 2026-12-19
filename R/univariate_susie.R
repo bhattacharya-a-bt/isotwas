@@ -18,6 +18,10 @@
 #'   training-row indices per fold, or a vector of fold labels 1..K, one per
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
+#' @param cv_mode character, accepted for interface consistency with the
+#'   tuned fitters ("plain" default or "nested"). SuSiE refits within each
+#'   fold and tunes nothing across folds, so its cross-validated
+#'   predictions are the same in either mode.
 #'
 #' @return data frame of elastic net, lasso, and LMM based predictions
 #'
@@ -40,7 +44,9 @@ univariate_susie <- function(X,
                              n.cores = NULL,
                              tx_names = NULL,
                              seed,
-                             folds = NULL){
+                             folds = NULL,
+                             cv_mode = c("plain", "nested")){
+                             cv_mode <- match.arg(cv_mode)
 
     if (!is.null(colnames(Y))){
         tx_names = colnames(Y)
@@ -119,6 +125,8 @@ univariate_susie <- function(X,
       n_snps = ncol(X)
     )
 
+    result$nested_cv <- FALSE
+    result$cv_mode <- cv_mode
     result <- .drop_null_fits(result, Y)
 
     return(result)

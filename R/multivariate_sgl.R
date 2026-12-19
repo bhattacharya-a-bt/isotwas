@@ -31,11 +31,15 @@
 #'   training-row indices per fold, or a vector of fold labels 1..K, one per
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
-#' @details The cross-validated R-squared comes from nested cross-validation:
+#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses the penalty by cross-validation within its own training
 #'   samples, and predicts its held-out samples with that fit. The weights are
 #'   the fit to all samples.
 #'
+#' @param cv_mode character, cross-validation scoring mode: "plain" (the
+#'   default) reuses the held-out predictions of the tuning cross-validation
+#'   itself; "nested" reruns the whole tuning procedure within each outer
+#'   fold and scores those predictions. See Details.
 #' @return isotwas_model object
 #'
 #' @export
@@ -52,7 +56,9 @@ multivariate_sgl <- function(X,
                               n.cores = 1,
                               r2_method = c("refit", "oos"),
                               floor_r2 = FALSE,
-                              folds = NULL) {
+                              folds = NULL,
+                              cv_mode = c("plain", "nested")) {
+                              cv_mode <- match.arg(cv_mode)
 
   r2_method <- match.arg(r2_method)
   set.seed(seed)
@@ -165,14 +171,14 @@ multivariate_sgl <- function(X,
     B_final <- B_final / X_sds
   }
 
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   if (nested) {
     # The penalty chosen on each fold's training samples (see nested_cv.R)
     refit <- function(X_tr, Y_tr, foldid, s) {
       multivariate_sgl(X_tr, Y_tr, alpha = alpha, nlambda = nlambda,
                        lambda_min_ratio = lambda_min_ratio,
                        standardize = standardize, seed = s,
-                       r2_method = r2_method, folds = foldid)$coef
+                       r2_method = r2_method, folds = foldid, cv_mode = "plain")$coef
     }
     final_preds <- .nested_cv_pred(X, Y, cv_folds, refit, seed,
                                    par = par, n.cores = n.cores)
@@ -242,6 +248,7 @@ multivariate_sgl <- function(X,
   result$lambda_seq <- lambda_seq
 
   result$nested_cv <- nested
+  result$cv_mode <- if (nested) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 
   return(result)
@@ -373,6 +380,10 @@ multivariate_sgl <- function(X,
 #' @param par logical, use parallel processing for CV folds
 #' @param n.cores int, number of cores for parallel processing
 #'
+#' @param cv_mode character, cross-validation scoring mode: "plain" (the
+#'   default) reuses the held-out predictions of the tuning cross-validation
+#'   itself; "nested" reruns the whole tuning procedure within each outer
+#'   fold and scores those predictions. See Details.
 #' @return isotwas_model object with best alpha and lambda
 #'
 #' @export
@@ -384,7 +395,10 @@ multivariate_sgl_cv <- function(X,
                                  verbose = FALSE,
                                  seed = 123,
                                  par = FALSE,
-                                 n.cores = 1) {
+                                 n.cores = 1,
+                                 cv_mode = c("plain", "nested")) {
+
+  cv_mode <- match.arg(cv_mode)
 
   best_mse <- Inf
  best_model <- NULL
@@ -400,7 +414,8 @@ multivariate_sgl_cv <- function(X,
       verbose = FALSE,
       seed = seed,
       par = par,
-      n.cores = n.cores
+      n.cores = n.cores,
+      cv_mode = cv_mode
     )
 
     # Compute mean MSE from CV predictions

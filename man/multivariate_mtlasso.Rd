@@ -22,7 +22,8 @@ multivariate_mtlasso(
   backend = c("fast", "rmtl"),
   r2_method = c("refit", "oos"),
   floor_r2 = FALSE,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -81,6 +82,11 @@ sample. NULL (the default) draws them from \code{seed} as before;
 compute_isotwas passes every method the same folds.
 The fast backend uses them both to choose lambda and to score R2; the
 rmtl backend draws its own.}
+
+\item{cv_mode}{character, cross-validation scoring mode: "plain" (the
+default) reuses the held-out predictions of the tuning cross-validation
+itself; "nested" reruns the whole tuning procedure within each outer
+fold and scores those predictions. See Details.}
 }
 \value{
 isotwas_model object containing:
@@ -101,7 +107,7 @@ The L21 penalty enforces that the same SNPs are selected or excluded across
 all isoforms, which is appropriate when SNPs are expected to have shared
 effects on multiple isoforms of the same gene.
 
-The cross-validated R-squared comes from nested cross-validation:
+With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
   each fold chooses lambda by cross-validation within its own training
   samples, and predicts its held-out samples with that fit. The weights are
   the fit to all samples.

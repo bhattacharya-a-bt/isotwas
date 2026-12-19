@@ -20,7 +20,8 @@ compute_mrce(
   r2_method = c("refit", "oos"),
   floor_r2 = FALSE,
   fold_cache = NULL,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -66,6 +67,11 @@ and seed compute them once. Leave NULL.}
 training-row indices per fold, or a vector of fold labels 1..K, one per
 sample. NULL (the default) draws them from \code{seed} as before;
 compute_isotwas passes every method the same folds.}
+
+\item{cv_mode}{character, cross-validation scoring mode: "plain" (the
+default) reuses the held-out predictions of the tuning cross-validation
+itself; "nested" reruns the whole tuning procedure within each outer
+fold and scores those predictions. See Details.}
 }
 \value{
 an isotwas_model, with the lambda path in \code{lambda}, the chosen
@@ -78,7 +84,7 @@ an isotwas_model, with the lambda path in \code{lambda}, the chosen
 The function trains multivariate lasso with a given covariance estimate
 }
 \details{
-The cross-validated R-squared comes from nested cross-validation:
+With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
   each fold chooses lambda by cross-validation within its own training
   samples, and predicts its held-out samples with that fit. The weights are
   the fit to all samples. Omega is taken as given; compute_isotwas() chooses

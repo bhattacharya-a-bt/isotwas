@@ -47,10 +47,14 @@
 #'   compute_isotwas passes every method the same folds.
 #'   The fast backend uses them both to choose lambda and to score R2; the
 #'   rmtl backend draws its own.
-#' @details The cross-validated R-squared comes from nested cross-validation:
+#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses lambda by cross-validation within its own training
 #'   samples, and predicts its held-out samples with that fit. The weights are
 #'   the fit to all samples.
+#' @param cv_mode character, cross-validation scoring mode: "plain" (the
+#'   default) reuses the held-out predictions of the tuning cross-validation
+#'   itself; "nested" reruns the whole tuning procedure within each outer
+#'   fold and scores those predictions. See Details.
 #' @return isotwas_model object containing:
 #'   \itemize{
 #'     \item transcripts: list of transcript_model objects with weights, R2,
@@ -87,7 +91,9 @@ multivariate_mtlasso <- function(X,
                                   backend = c("fast", "rmtl"),
                                   r2_method = c("refit", "oos"),
                                   floor_r2 = FALSE,
-                                  folds = NULL) {
+                                  folds = NULL,
+                                  cv_mode = c("plain", "nested")) {
+                                  cv_mode <- match.arg(cv_mode)
 
   r2_method <- match.arg(r2_method)
   regularization <- match.arg(regularization)
@@ -107,13 +113,14 @@ multivariate_mtlasso <- function(X,
                          verbose = verbose, seed = seed,
                          par = par, n.cores = n.cores,
                          r2_method = r2_method, floor_r2 = floor_r2,
-                         folds = folds))
+                         folds = folds, cv_mode = cv_mode))
   } else {
     return(.mtlasso_rmtl(X, Y, regularization = regularization,
                          Lam1_seq = lambda_seq, Lam2 = Lam2,
                          nfolds = nfolds, verbose = verbose,
                          seed = seed, par = par, n.cores = n.cores,
-                         r2_method = r2_method, floor_r2 = floor_r2))
+                         r2_method = r2_method, floor_r2 = floor_r2,
+                         cv_mode = cv_mode))
   }
 }
 
@@ -130,9 +137,11 @@ multivariate_mtlasso <- function(X,
                           verbose = FALSE, seed = 123,
                           par = FALSE, n.cores = 1,
                           r2_method = c("refit", "oos"),
-                          floor_r2 = FALSE, folds = NULL) {
+                          floor_r2 = FALSE, folds = NULL,
+                          cv_mode = c("plain", "nested")) {
 
   r2_method <- match.arg(r2_method)
+  cv_mode <- match.arg(cv_mode)
   # as given: each fold's refit draws its own lambda path when NULL
   lambda_seq_given <- lambda_seq
   set.seed(seed)
@@ -255,7 +264,7 @@ multivariate_mtlasso <- function(X,
     W_final <- W_final / X_sds
   }
 
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   if (nested) {
     # lambda chosen on each fold's training samples (see nested_cv.R)
     cv_folds <- if (is.null(folds)) .isotwas_folds(n, nfolds, seed)$train else
@@ -264,7 +273,7 @@ multivariate_mtlasso <- function(X,
       .mtlasso_fast(X_tr, Y_tr, lambda = lambda, lambda_seq = lambda_seq_given,
                     nlambda = nlambda, lambda_min_ratio = lambda_min_ratio,
                     standardize = standardize, seed = s,
-                    r2_method = r2_method, folds = foldid)$coef
+                    r2_method = r2_method, folds = foldid, cv_mode = "plain")$coef
     }
     final_preds <- .nested_cv_pred(X, Y, cv_folds, refit, seed,
                                    par = par, n.cores = n.cores)
@@ -343,6 +352,7 @@ multivariate_mtlasso <- function(X,
   if (exists("cv_mse")) result$cv_mse <- cv_mse
 
   result$nested_cv <- nested
+  result$cv_mode <- if (nested) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 
   return(result)
@@ -447,9 +457,11 @@ multivariate_mtlasso <- function(X,
                           nfolds = 5, verbose = FALSE, seed = 123,
                           par = FALSE, n.cores = 1,
                           r2_method = c("refit", "oos"),
-                          floor_r2 = FALSE) {
+                          floor_r2 = FALSE,
+                          cv_mode = c("plain", "nested")) {
 
   r2_method <- match.arg(r2_method)
+  cv_mode <- match.arg(cv_mode)
   Lam1_seq_given <- Lam1_seq
   set.seed(seed)
   n <- nrow(X)
@@ -511,14 +523,14 @@ multivariate_mtlasso <- function(X,
   W <- final_model$W
   intercepts <- final_model$C
 
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   if (nested) {
     # lambda chosen on each fold's training samples (see nested_cv.R)
     refit <- function(X_tr, Y_tr, foldid, s) {
       fit <- .mtlasso_rmtl(X_tr, Y_tr, regularization = regularization,
                            Lam1_seq = Lam1_seq_given, Lam2 = Lam2,
                            nfolds = max(foldid), seed = s,
-                           r2_method = r2_method)
+                           r2_method = r2_method, cv_mode = "plain")
       # RMTL predicts with its own intercept C, as predict.MTL does; its
       # solver stops early, so C can differ from mean(Y) - mean(X) W by
       # about 1e-2 SD
@@ -607,6 +619,7 @@ multivariate_mtlasso <- function(X,
   result$backend <- "rmtl"
 
   result$nested_cv <- nested
+  result$cv_mode <- if (nested) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 
   return(result)
@@ -627,6 +640,10 @@ multivariate_mtlasso <- function(X,
 #' @param par logical, use parallel processing for CV folds
 #' @param n.cores int, number of cores for parallel processing
 #'
+#' @param cv_mode character, cross-validation scoring mode: "plain" (the
+#'   default) reuses the held-out predictions of the tuning cross-validation
+#'   itself; "nested" reruns the whole tuning procedure within each outer
+#'   fold and scores those predictions. See Details.
 #' @return isotwas_model object with best regularization
 #'
 #' @export
@@ -637,7 +654,10 @@ multivariate_mtlasso_cv <- function(X,
                                      verbose = FALSE,
                                      seed = 123,
                                      par = FALSE,
-                                     n.cores = 1) {
+                                     n.cores = 1,
+                                     cv_mode = c("plain", "nested")) {
+
+  cv_mode <- match.arg(cv_mode)
 
   best_mse <- Inf
   best_model <- NULL
@@ -657,7 +677,8 @@ multivariate_mtlasso_cv <- function(X,
         seed = seed,
         par = par,
         n.cores = n.cores,
-        backend = backend
+        backend = backend,
+        cv_mode = cv_mode
       )
     }, error = function(e) {
       if (verbose) cat(sprintf("  Failed: %s\n", e$message))

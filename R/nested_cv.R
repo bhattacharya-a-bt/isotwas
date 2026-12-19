@@ -36,6 +36,17 @@ NULL
     expr
 }
 
+#' Resolve and check a cv_mode argument
+#' @noRd
+.resolve_cv_mode <- function(cv_mode = c("plain", "nested")) match.arg(cv_mode)
+
+#' Whether scoring should nest, for a resolved cv_mode
+#'
+#' The recursion guard wins: inside .unnested() (the fold refits of a nested
+#' run) scoring is always plain, whatever was requested.
+#' @noRd
+.cv_nested <- function(cv_mode) identical(.resolve_cv_mode(cv_mode), "nested") && .nesting_on()
+
 #' Inner folds for each outer fold
 #'
 #' The inner folds of outer fold k are drawn as .isotwas_folds() draws
@@ -189,5 +200,6 @@ NULL
         model$best_methods$r2 <- model$summary$r2
     }
     model$nested_cv <- TRUE
+    model$cv_mode <- "nested"
     model
 }

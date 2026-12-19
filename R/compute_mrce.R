@@ -29,12 +29,16 @@
 #'   training-row indices per fold, or a vector of fold labels 1..K, one per
 #'   sample. NULL (the default) draws them from \code{seed} as before;
 #'   compute_isotwas passes every method the same folds.
-#' @details The cross-validated R-squared comes from nested cross-validation:
+#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses lambda by cross-validation within its own training
 #'   samples, and predicts its held-out samples with that fit. The weights are
 #'   the fit to all samples. Omega is taken as given; compute_isotwas() chooses
 #'   lambda and Omega together this way.
 #'
+#' @param cv_mode character, cross-validation scoring mode: "plain" (the
+#'   default) reuses the held-out predictions of the tuning cross-validation
+#'   itself; "nested" reruns the whole tuning procedure within each outer
+#'   fold and scores those predictions. See Details.
 #' @return an isotwas_model, with the lambda path in \code{lambda}, the chosen
 #'   value in \code{best_lambda}, and in \code{cv_r2} the cross-validated
 #'   R-squared of each transcript (rows) at each lambda (columns), whose column
@@ -57,9 +61,11 @@ compute_mrce = function(X,
                         r2_method = c("refit", "oos"),
                         floor_r2 = FALSE,
                         fold_cache = NULL,
-                        folds = NULL){
+                        folds = NULL,
+                        cv_mode = c("plain", "nested")){
 
   r2_method = match.arg(r2_method)
+  cv_mode = match.arg(cv_mode)
   # as given: each fold's refit draws its own lambda path when NULL
   lambda_given = lambda
 
@@ -253,8 +259,9 @@ compute_mrce = function(X,
   result$cv_r2 <- r2Mat
   result$coef <- matrix(final.model$Bhat, p, q,
                         dimnames = list(colnames(X), colnames(Y)))
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   result$nested_cv <- FALSE
+  result$cv_mode <- if (nested) "nested" else "plain"
 
   if (nested) {
     # lambda chosen on each fold's training samples (see nested_cv.R)
@@ -262,7 +269,7 @@ compute_mrce = function(X,
       compute_mrce(X_tr, Y_tr, lambda = lambda_given, nlambda = nlambda,
                    Omega = Omega, tol.in = tol.in, maxit.in = maxit.in,
                    verbose = FALSE, seed = s, r2_method = r2_method,
-                   floor_r2 = floor_r2, folds = foldid)$coef
+                   floor_r2 = floor_r2, folds = foldid, cv_mode = "plain")$coef
     }
     result = .nest_cv(result, X, Y, train.folds, refit, seed,
                       r2_method = r2_method, floor_r2 = floor_r2,
