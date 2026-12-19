@@ -16,6 +16,31 @@ isotwas_methods <- function() {
       'sgl', 'mtlasso', 'stacking', 'graph_reg', 'univariate')
 }
 
+#' Run an expression with the caller's RNG state restored on exit
+#'
+#' Restores \code{.Random.seed} when one existed, and removes it when none
+#' did, including when \code{expr} errors. (Restoring only when a seed
+#' existed would leak a freshly created \code{.Random.seed} into a caller
+#' that had none.)
+#'
+#' @param expr expression to evaluate
+#' @return the value of \code{expr}
+#'
+#' @noRd
+.with_saved_rng <- function(expr) {
+    had <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+    old <- if (had) get(".Random.seed", envir = globalenv()) else NULL
+    on.exit({
+        if (had) {
+            assign(".Random.seed", old, envir = globalenv())
+        } else if (exists(".Random.seed", envir = globalenv(),
+                           inherits = FALSE)) {
+            rm(".Random.seed", envir = globalenv())
+        }
+    }, add = TRUE)
+    expr
+}
+
 #' mclapply with reproducible, core-count-independent per-job seeds
 #'
 #' Each job gets its own seed drawn from \code{seed}, so results do not depend
@@ -32,20 +57,15 @@ isotwas_methods <- function() {
 #'
 #' @noRd
 .mclapply_seeded <- function(X, FUN, ..., mc.cores = 1L, seed) {
+    .with_saved_rng({
+        set.seed(seed)
+        job_seeds <- sample.int(.Machine$integer.max, length(X))
 
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-        old_seed <- get(".Random.seed", envir = globalenv())
-        on.exit(assign(".Random.seed", old_seed, envir = globalenv()),
-                add = TRUE)
-    }
-
-    set.seed(seed)
-    job_seeds <- sample.int(.Machine$integer.max, length(X))
-
-    parallel::mclapply(seq_along(X), function(k) {
-        set.seed(job_seeds[k])
-        FUN(X[[k]], ...)
-    }, mc.cores = mc.cores)
+        parallel::mclapply(seq_along(X), function(k) {
+            set.seed(job_seeds[k])
+            FUN(X[[k]], ...)
+        }, mc.cores = mc.cores)
+    })
 }
 
 calc.mse <- function(obs, pred){
@@ -341,13 +361,10 @@ cluster_weight = function(x){
 #' @return an isotwas_folds object (see .as_folds)
 #' @noRd
 .isotwas_folds <- function(n, nfolds, seed) {
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-        old_seed <- get(".Random.seed", envir = globalenv())
-        on.exit(assign(".Random.seed", old_seed, envir = globalenv()),
-                add = TRUE)
-    }
-    set.seed(seed)
-    .as_folds(caret::createFolds(1:n, k = nfolds, returnTrain = TRUE), n)
+    .with_saved_rng({
+        set.seed(seed)
+        .as_folds(caret::createFolds(1:n, k = nfolds, returnTrain = TRUE), n)
+    })
 }
 
 #' Normalise user- or compute_isotwas-supplied folds

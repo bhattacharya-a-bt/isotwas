@@ -62,17 +62,14 @@ NULL
 #'   labels (one per training sample, in the order of train[[k]])
 #' @noRd
 .inner_folds <- function(train, nfolds, seed) {
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-        old_seed <- get(".Random.seed", envir = globalenv())
-        on.exit(assign(".Random.seed", old_seed, envir = globalenv()),
-                add = TRUE)
-    }
     nfolds <- min(nfolds, 10L)
-    set.seed(seed)
-    seeds <- sample.int(.Machine$integer.max, length(train))
-    list(seeds = seeds,
-         foldid = lapply(seq_along(train), function(k)
-             .isotwas_folds(length(train[[k]]), nfolds, seeds[k])$foldid))
+    .with_saved_rng({
+        set.seed(seed)
+        seeds <- sample.int(.Machine$integer.max, length(train))
+        list(seeds = seeds,
+             foldid = lapply(seq_along(train), function(k)
+                 .isotwas_folds(length(train[[k]]), nfolds, seeds[k])$foldid))
+    })
 }
 
 #' Nested cross-validated predictions
@@ -142,11 +139,9 @@ NULL
         res <- .mclapply_seeded(seq_len(nfolds), run_fold,
                                 mc.cores = min(n.cores, nfolds), seed = seed)
     } else {
-        rng <- if (exists(".Random.seed", envir = globalenv(),
-                          inherits = FALSE))
-            get(".Random.seed", envir = globalenv()) else NULL
-        res <- lapply(seq_len(nfolds), run_fold)
-        if (!is.null(rng)) assign(".Random.seed", rng, envir = globalenv())
+        # Restore the caller's RNG state even when a fold refit errors (the
+        # run_fold fits draw folds from their own seeds).
+        res <- .with_saved_rng(lapply(seq_len(nfolds), run_fold))
     }
     # mclapply returns a try-error for a fold that failed and NULL for a
     # child that died

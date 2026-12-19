@@ -53,15 +53,10 @@ NULL
 
 .with_perm_seed <- function(seed, expr) {
   if (is.null(seed)) return(expr)
-  if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-    old <- get(".Random.seed", envir = globalenv())
-    on.exit(assign(".Random.seed", old, envir = globalenv()), add = TRUE)
-  } else {
-    on.exit(if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
-      rm(".Random.seed", envir = globalenv()), add = TRUE)
-  }
-  set.seed(seed)
-  expr
+  .with_saved_rng({
+    set.seed(seed)
+    expr
+  })
 }
 
 # Count placements at/above the observed statistic, ties with it (within

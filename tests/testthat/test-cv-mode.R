@@ -119,6 +119,57 @@ test_that("untuned fitters (BLUP) give identical predictions in either mode", {
   expect_false(isTRUE(b$nested_cv))
 })
 
+test_that("seed helpers leave no .Random.seed when the caller had none", {
+  had <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+  old <- if (had) get(".Random.seed", envir = globalenv())
+  on.exit({
+    if (had) assign(".Random.seed", old, envir = globalenv())
+    else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+      rm(".Random.seed", envir = globalenv())
+  })
+  if (had) rm(".Random.seed", envir = globalenv())
+  invisible(.inner_folds(list(1:10, 11:20), 2L, 1L))
+  expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+  invisible(.isotwas_folds(20L, 2L, 1L))
+  expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+  # A serial nested refit that errors restores the (absent) RNG state too.
+  d <- cv_fixture()
+  train <- lapply(1:3, function(k) which(d$folds != k))
+  expect_error(.nested_cv_pred(d$X, d$Y, train,
+                               function(X, Y, folds, seed) stop("boom"), 1),
+               "boom")
+  expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+  expect_true(.nesting_on())
+})
+
+test_that("seed helpers restore an existing RNG state exactly", {
+  set.seed(20261219)
+  expected <- runif(3)
+  set.seed(20261219)
+  invisible(.inner_folds(list(1:10, 11:20), 2L, 1L))
+  expect_identical(runif(3), expected)
+  set.seed(20261219)
+  d <- cv_fixture()
+  train <- lapply(1:3, function(k) which(d$folds != k))
+  expect_error(.nested_cv_pred(d$X, d$Y, train,
+                               function(X, Y, folds, seed) stop("boom"), 1),
+               "boom")
+  expect_identical(runif(3), expected)
+})
+
+test_that("untuned fitters record the effective mode under the guard", {
+  d <- cv_fixture()
+  guarded <- .unnested(univariate_blup(d$X, d$Y, Omega = NULL, verbose = FALSE,
+                                       seed = 1, folds = d$folds,
+                                       cv_mode = "nested"))
+  expect_equal(guarded$cv_mode, "plain")
+  guarded_susie <- .unnested(univariate_susie(d$X, d$Y, Omega = NULL,
+                                              verbose = FALSE, seed = 1,
+                                              folds = d$folds,
+                                              cv_mode = "nested"))
+  expect_equal(guarded_susie$cv_mode, "plain")
+})
+
 test_that("fixed folds make plain scores reproducible across worker counts", {
   skip_on_os("windows")
   skip_if_not_installed("glmnet")

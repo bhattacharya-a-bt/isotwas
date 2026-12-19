@@ -138,7 +138,9 @@ univariate_blup <- function(X,
     )
 
     result$nested_cv <- FALSE
-    result$cv_mode <- cv_mode
+    # Record the effective mode (the recursion guard wins), as the tuned
+    # fitters do; these scores are the same in either mode.
+    result$cv_mode <- if (.cv_nested(cv_mode)) "nested" else "plain"
     result <- .drop_null_fits(result, Y)
 
     return(result)

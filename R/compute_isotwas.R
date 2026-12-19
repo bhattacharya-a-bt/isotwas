@@ -302,11 +302,15 @@ compute_isotwas <- function(X,
   # used it
   r2_method <- if (legacy) 'oos' else 'refit'
 
-  # Restore the caller's RNG state on exit
+  # Restore the caller's RNG state on exit (removing the seed this run
+  # creates when the caller had none)
   if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
     caller_seed <- get(".Random.seed", envir = globalenv())
     on.exit(assign(".Random.seed", caller_seed, envir = globalenv()),
             add = TRUE)
+  } else {
+    on.exit(if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+      rm(".Random.seed", envir = globalenv()), add = TRUE)
   }
 
   # Set seed
