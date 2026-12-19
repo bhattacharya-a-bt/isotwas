@@ -87,11 +87,21 @@ NULL draws from the current RNG state.}
 
 \item{window}{for \code{perm_method = "window"}: a list with \code{snp},
 \code{z} and \code{R} giving the window SNPs, their GWAS Z scores and
-the window LD matrix (NxN, SNP dimnames). \code{z} and \code{R} must
-be aligned to a common coded allele per SNP; supply \code{coded} and
-\code{other} (or \code{alleles}) to have the weights reoriented to
-that coding, otherwise the window is taken as already aligned to the
-model's counted allele. Every retained model SNP must be present.}
+the window LD matrix (NxN). Named inputs are validated and reordered
+to \code{snp}: a named \code{z} (names = SNP ids), and each named axis
+of \code{R}, must name exactly the window SNPs; an unnamed axis of
+\code{R} is taken to be in \code{snp} order. If \code{snp} is absent
+it is derived from the names of \code{z} or of \code{R}. \code{z} and
+\code{R} must be aligned to a common coded allele per SNP; supply
+\code{coded} and \code{other} (or \code{alleles}) to have the weights
+reoriented to that coding (complement-strand letters are read as the
+same physical allele; a coding of the other allele flips the sign),
+otherwise the window is taken as already aligned to the model's
+counted allele. The window's Z scores and LD at the retained model
+SNPs must agree with the harmonized GWAS Z and the \code{ld} matrix
+after coding (tolerance \code{1e-6} relative); disagreement gives
+\code{perm_status = "window_inconsistent_overlap"} and no permutation.
+Every retained model SNP must be present in the window.}
 
 \item{ld_alleles}{data.frame or NULL, SNP/coded/other map for a bare
 matrix \code{ld} (see \code{ld}).}

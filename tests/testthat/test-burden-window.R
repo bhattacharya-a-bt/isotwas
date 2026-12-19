@@ -14,6 +14,12 @@ win_R <- {
 }
 win_obj <- list(snp = win_snps, z = win_z, R = win_R)
 
+run_win <- function(window, ...) {
+  burdenTest(win_mod, win_R[c("rs1", "rs2"), c("rs1", "rs2")], "G", win_ss,
+             a1 = "A1", a2 = "A2", Z = "Z", alpha = 1,
+             perm_method = "window", window = window, ...)
+}
+
 # Independent brute-force reference for the window null.
 brute_window_p <- function(w, obs, z, R) {
   k <- length(w); N <- length(z)
@@ -93,4 +99,111 @@ test_that("window coding supplied by the caller is honoured (signed LD)", {
                    alpha = 1, perm_method = "window", window = recoded)
   expect_equal(r3$permute.P,
                brute_window_p(c(-1, 1), c(1, 2), recoded$z, recoded$R))
+})
+
+# Brute-force counts over placements with valid variance.
+brute_window_stats <- function(w, obs, z, R) {
+  k <- length(w); N <- length(z)
+  g <- expand.grid(rep(list(seq_len(N)), k))
+  g <- g[apply(g, 1, function(r) length(unique(r)) == k), , drop = FALSE]
+  stat <- function(idx) {
+    q <- as.numeric(t(w) %*% R[idx, idx, drop = FALSE] %*% w)
+    if (!is.finite(q) || q <= 0) NA_real_
+    else as.numeric(w %*% z[idx]) / sqrt(q)
+  }
+  t_ref <- stat(obs)
+  tp <- apply(g, 1, function(r) stat(as.integer(r)))
+  valid <- is.finite(tp); a <- abs(tp[valid]); thr <- abs(t_ref)
+  ge <- a >= thr * (1 - 1e-10)
+  list(P = sum(ge) / sum(valid), n_ge = sum(ge),
+       n_tie = sum(ge & a <= thr * (1 + 1e-10)),
+       n_valid = sum(valid), n_invalid = sum(!valid))
+}
+
+test_that("named window inputs are validated and reordered, snp may be derived", {
+  base <- run_win(win_obj)
+  # Named z in shuffled order: positional reading would give a different
+  # P (the rs2/rs3 swap), reordering by name must reproduce the base P.
+  ord <- c(1, 3, 2, 4, 5, 6)
+  zn <- win_z[ord]; names(zn) <- win_snps[ord]
+  expect_equal(run_win(list(snp = win_snps, z = zn, R = win_R))$permute.P,
+               base$permute.P)
+  expect_equal(run_win(list(z = zn, R = win_R))$permute.P, base$permute.P)
+  # Partially named R: only one axis named (permuted), the other unnamed
+  # and taken in snp order. Neither may crash or misalign.
+  perm <- c(3, 1, 6, 2, 5, 4)
+  Rp <- win_R[perm, ]; rownames(Rp) <- win_snps[perm]; colnames(Rp) <- NULL
+  expect_equal(run_win(list(snp = win_snps, z = win_z, R = Rp))$permute.P,
+               base$permute.P)
+  Rc <- win_R[, perm]; colnames(Rc) <- win_snps[perm]; rownames(Rc) <- NULL
+  expect_equal(run_win(list(snp = win_snps, z = win_z, R = Rc))$permute.P,
+               base$permute.P)
+  # Names that do not name the window SNPs are invalid, not misaligned.
+  zb <- win_z; names(zb) <- c("rsX", win_snps[-1])
+  expect_equal(run_win(list(snp = win_snps, z = zb, R = win_R))$perm_status,
+               "window_invalid")
+  Rb <- win_R; rownames(Rb) <- c("rsX", win_snps[-1])
+  expect_equal(run_win(list(snp = win_snps, z = win_z, R = Rb))$perm_status,
+               "window_invalid")
+})
+
+test_that("window inconsistent with the observed burden inputs is rejected", {
+  # Window Z at a model SNP disagrees with the harmonized GWAS Z.
+  zb <- win_z; zb[1] <- 9
+  r <- run_win(list(snp = win_snps, z = zb, R = win_R))
+  expect_equal(r$perm_status, "window_inconsistent_overlap")
+  expect_true(is.na(r$permute.P))
+  expect_equal(r$perm_method, "window")  # never falls back to selected
+  expect_false(is.na(r$Z))               # primary burden still reported
+  # Window LD at the model SNPs disagrees with the ld argument.
+  Rb <- win_R; Rb[1, 2] <- Rb[2, 1] <- 0.31
+  r2 <- run_win(list(snp = win_snps, z = win_z, R = Rb))
+  expect_equal(r2$perm_status, "window_inconsistent_overlap")
+  expect_true(is.na(r2$permute.P))
+})
+
+test_that("window coding signs: strand-only letters vs swapped physical allele", {
+  base <- brute_window_p(c(1, 1), c(1, 2), win_z, win_R)
+  # Strand-only: coded/other are the complements of the counted/other
+  # letters (T/G for A/C) but count the same physical alleles; z and R
+  # are unchanged, so the sign is +1 and the P-value is the base one.
+  strand <- list(snp = win_snps, z = win_z, R = win_R,
+                 coded = rep("T", 6), other = rep("G", 6))
+  expect_equal(run_win(strand)$permute.P, base)
+  # Strand + swapped: coded/other are the complements of the other/counted
+  # letters (G/T), counting the other physical allele; z negates and the
+  # sign is -1 throughout, again leaving the P-value unchanged.
+  swapped <- list(snp = win_snps, z = -win_z, R = win_R,
+                  coded = rep("G", 6), other = rep("T", 6))
+  expect_equal(run_win(swapped)$permute.P, base)
+  # A coding with only one of coded/other, or both vector and table forms,
+  # is invalid rather than silently ignored.
+  expect_equal(run_win(list(snp = win_snps, z = win_z, R = win_R,
+                            coded = rep("A", 6)))$perm_status,
+               "window_invalid")
+  both <- list(snp = win_snps, z = win_z, R = win_R,
+               coded = rep("A", 6), other = rep("C", 6),
+               alleles = data.frame(SNP = win_snps, coded = "A",
+                                    other = "C"))
+  expect_equal(run_win(both)$perm_status, "window_invalid")
+})
+
+test_that("tie counts are reported and invalid placements leave the denominator", {
+  r <- run_win(win_obj)
+  bs <- brute_window_stats(c(1, 1), c(1, 2), win_z, win_R)
+  expect_equal(r$perm_n_ge, bs$n_ge)
+  expect_equal(r$perm_n_tie, bs$n_tie)
+  expect_gt(r$perm_n_tie, 0L)
+  expect_equal(r$perm_n_invalid, 0L)
+  expect_equal(r$perm_B, bs$n_valid)
+  # Placements involving rs3 have w'Rw = 2 + 2*(-2) < 0: they are excluded
+  # from the denominator and counted, not silently absorbed into it.
+  Ri <- win_R; Ri[1, 3] <- Ri[3, 1] <- -2
+  ri <- run_win(list(snp = win_snps, z = win_z, R = Ri))
+  bi <- brute_window_stats(c(1, 1), c(1, 2), win_z, Ri)
+  expect_equal(bi$n_invalid, 2L)
+  expect_equal(ri$perm_status, "window_exact")
+  expect_equal(ri$perm_n_invalid, bi$n_invalid)
+  expect_equal(ri$perm_B, bi$n_valid)
+  expect_equal(ri$permute.P, bi$P)
 })

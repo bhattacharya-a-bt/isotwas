@@ -64,10 +64,27 @@ test_that("signed LD: a panel coding the opposite allele is sign-transformed", {
   expect_equal(r2$Z, 4 / sqrt(3))
   # a bare matrix keeps the documented prealigned contract
   expect_equal(run_burden(mod, ss, ld)$Z, 4)
-  # an LD allele pair that matches neither model allele drops the SNP
-  bad <- alleles; bad$coded[2] <- "A"; bad$other[2] <- "G"
+  # a pair matching neither the model pair nor its complement drops the SNP
+  bad <- alleles; bad$coded[2] <- "A"; bad$other[2] <- "C"
   r3 <- run_burden(mod, ss, list(R = ld, alleles = bad))
   expect_equal(r3$n_ld_allele_mismatch, 1L); expect_equal(r3$nSNP_used, 1L)
+})
+
+test_that("LD allele maps sign by physical allele: strand-only vs swapped", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(c("rs1", "rs2"), c("T", "T"), c("C", "C"), c(2, 2))
+  ld <- bld(c("rs1", "rs2"), matrix(c(1, -0.5, -0.5, 1), 2, 2))
+  # rs2 coded on the other strand (A/G = complement of T/C): same physical
+  # counted allele, sign +1, panel R unchanged -> Z = 4/sqrt(1) = 4.
+  strand <- data.frame(SNP = c("rs1", "rs2"), coded = c("T", "A"),
+                       other = c("C", "G"), stringsAsFactors = FALSE)
+  expect_equal(run_burden(mod, ss, list(R = ld, alleles = strand))$Z, 4)
+  # rs2 coded as the other physical allele, written on the other strand
+  # (G/A): sign -1, R off-diagonal flips to +0.5 -> Z = 4/sqrt(3).
+  swapped <- data.frame(SNP = c("rs1", "rs2"), coded = c("T", "G"),
+                        other = c("C", "A"), stringsAsFactors = FALSE)
+  expect_equal(run_burden(mod, ss, list(R = ld, alleles = swapped))$Z,
+               4 / sqrt(3))
 })
 
 test_that("palindromes: dropped next to a complemented neighbour, kept otherwise", {
@@ -186,6 +203,8 @@ test_that("selected permutations count ties exactly; 1-SNP marks not_testable", 
   r <- run_burden(mod, ss, bld(mod$SNP))
   expect_equal(r$perm_status, "exact"); expect_equal(r$perm_B, 2L)
   expect_equal(r$permute.P, 1)  # both permutations tie the observed statistic
+  expect_equal(r$perm_n_ge, 2L); expect_equal(r$perm_n_tie, 2L)
+  expect_equal(r$perm_n_invalid, 0L)
   one <- run_burden(bmod("rs1", 1, "T", "C"), bgwas("rs1", "T", "C", 5),
                     bld("rs1"))
   expect_true(is.na(one$permute.P))

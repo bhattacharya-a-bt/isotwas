@@ -15,9 +15,14 @@
 * `burdenTest()` gains an explicit full-window permutation null
   (`perm_method = "window"` with a `window = list(snp, z, R)` training
   window): weights are placed anywhere in the window and the LD variance
-  is recomputed for every placement. Missing or incomplete windows report
-  `permute.P = NA` with a `perm_status`; the selected-SNP null remains the
-  default and is never substituted silently.
+  is recomputed for every placement. Named window inputs are validated
+  and reordered by SNP, the window's Z/LD at the model SNPs must agree
+  with the harmonized burden inputs after coding, and placements with
+  invalid variance are counted (`perm_n_invalid`) and excluded from the
+  denominator alongside tie counts (`perm_n_ge`, `perm_n_tie`). Missing,
+  incomplete or inconsistent windows report `permute.P = NA` with a
+  `perm_status`; the selected-SNP null remains the default and is never
+  substituted silently.
 * Every tuned fitter and `compute_isotwas()` take
   `cv_mode = c("plain", "nested")`, with `"plain"` the new default: plain
   reuses the tuning cross-validation's held-out predictions (the scores
