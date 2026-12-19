@@ -121,15 +121,21 @@ multivariate_elasticnet <- function(X,
     r2_mat[2,] = r2.vec_5
     r2_mat[3,] = r2.vec_1
 
-    P = sapply(1:ncol(Y),function(x){
-      cor.test(Y[,x], pred_5[,x])$p.value
-    })
-
     r2_best = vector('numeric',length = ncol(Y))
     best_alpha = vector('numeric',length = ncol(Y))
     for (t in 1:length(r2_best)){
       r2_best[t] = max(r2_mat[,t])
       best_alpha[t] = rownames(r2_mat)[which.max(r2_mat[,t])]
+    }
+
+    # P-value of each transcript's winning-alpha predictions, as .nest_cv()
+    # computes it for nested predictions (.score_r2): cor.test when both
+    # sides vary, else 1 (a constant or all-missing prediction/observation
+    # carries no signal, and cor.test there is undefined).
+    pred_pvalue = function(obs, pred) {
+      sdo = stats::sd(obs); sdp = stats::sd(pred)
+      if (!is.finite(sdo) || !is.finite(sdp) || sdo == 0 || sdp == 0) 1
+      else stats::cor.test(obs, pred)$p.value
     }
 
     # Build output using isotwas_model class
@@ -166,7 +172,7 @@ multivariate_elasticnet <- function(X,
           transcript_id = tx_name,
           weights = weights,
           r2 = r2_best[i],
-          pvalue = P[i],
+          pvalue = pred_pvalue(as.numeric(Y[, i]), best_pred),
           predicted = best_pred
         )
     }
