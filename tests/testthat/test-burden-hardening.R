@@ -179,6 +179,54 @@ test_that("factor window Z keeps its names for reordering", {
                run(c(rs1 = 3, rs2 = 1, rs3 = 2))$permute.P)
 })
 
+test_that("a legacy table with several features is rejected, not pooled", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  mod$Feature <- c("a", "b")  # disjoint SNPs, two features, one call
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 2))
+  expect_error(run_burden(mod, ss, bld(mod$SNP)), "multiple feature")
+  # Rejected before the R2 filter can return an untestable row instead.
+  mod$R2 <- 0
+  expect_error(run_burden(mod, ss, bld(mod$SNP)), "multiple feature")
+  # Mixed identifier/NA labels are multiple identifiers too.
+  mod$R2 <- .5; mod$Feature <- c("a", NA)
+  expect_error(run_burden(mod, ss, bld(mod$SNP)), "multiple feature")
+  # All-missing and absent labels stay a single (NA-labelled) feature.
+  mod$Feature <- NA_character_
+  r <- run_burden(mod, ss, bld(mod$SNP))
+  expect_true(is.na(r$Feature)); expect_equal(r$Z, 4 / sqrt(2))
+  mod$Feature <- NULL
+  r <- run_burden(mod, ss, bld(mod$SNP))
+  expect_true(is.na(r$Feature)); expect_equal(r$Z, 4 / sqrt(2))
+})
+
+test_that("custom featureName is authoritative for the single-feature check", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 2))
+  mod$Feature <- c("a", "b"); mod$tx <- "a"
+  r <- burdenTest(mod, bld(mod$SNP), "G", ss, a1 = "A1", a2 = "A2", Z = "Z",
+                  featureName = "tx", alpha = 1)
+  expect_equal(r$Feature, "a")
+  mod$Feature <- "a"; mod$tx <- c("a", "b")
+  expect_error(burdenTest(mod, bld(mod$SNP), "G", ss, a1 = "A1", a2 = "A2",
+                          Z = "Z", featureName = "tx", alpha = 1),
+               "multiple feature")
+})
+
+test_that("burdenTest_all still tests each transcript of a model", {
+  mk <- function(id, snp) create_transcript_model(id,
+    data.frame(SNP = snp, Weight = 1, ALT = "T", REF = "C",
+               stringsAsFactors = FALSE), .5, .01, c(1, 1))
+  model <- create_isotwas_model("test",
+                                list(txA = mk("txA", "rs1"),
+                                     txB = mk("txB", "rs2")),
+                                n_samples = 2, n_snps = 2)
+  ss <- bgwas(c("rs1", "rs2"), "T", "C", c(2, 3))
+  r <- burdenTest_all(model, bld(c("rs1", "rs2")), "G", ss, a1 = "A1",
+                      a2 = "A2", Z = "Z", alpha = 1)
+  expect_equal(r$Feature, c("txA", "txB"))
+  expect_equal(r$Z, c(2, 3))
+})
+
 test_that("usePos keys keep chromosome labels verbatim (chr1 panels)", {
   mod <- data.frame(Feature = "tx1", SNP = c("rs1", "rs2"),
                     Chromosome = "chr1", Position = c(100, 200),

@@ -26,6 +26,11 @@
 #' field (weight, alleles, Z/SE and coordinates) agrees. Numeric fields
 #' (Z, beta, SE, weights, R2, positions) may be factors; they are read
 #' through their character labels, never through factor level codes.
+#' A single call tests a single feature: a legacy model table whose
+#' feature column (the one named by \code{featureName} when present)
+#' holds more than one identifier -- including a mix of an identifier
+#' and \code{NA} -- is an error instead of pooling weights across
+#' features; \code{burdenTest_all()} remains the multi-transcript path.
 #'
 #' @param mod Model for a given isoform. Can be:
 #'   - A data.frame in legacy format with columns: Feature, SNP, Weight, R2, etc.
@@ -179,12 +184,28 @@ burdenTest <- function(mod,
       !"Weight" %in% colnames(mod)) {
     stop("model must have SNP and Weight columns")
   }
+  # One feature per call: a legacy table carrying several features must not
+  # have its weights pooled under the first feature's label. The column
+  # named by featureName is authoritative when present. This precedes the
+  # R2 filter below, which would otherwise hide the pooling.
   feature_one <- NA_character_
   if (nrow(mod) > 0) {
-    if (featureName %in% colnames(mod)) {
-      feature_one <- as.character(mod[[featureName]][1])
-    } else if ("Feature" %in% colnames(mod)) {
-      feature_one <- as.character(mod$Feature[1])
+    feature_col <- if (featureName %in% colnames(mod)) featureName
+                   else if ("Feature" %in% colnames(mod)) "Feature"
+                   else NULL
+    if (!is.null(feature_col)) {
+      feature_vals <- as.character(mod[[feature_col]])
+      distinct <- unique(feature_vals)
+      if (length(distinct) > 1L) {
+        shown <- distinct[!is.na(distinct)]
+        stop("model contains multiple feature identifiers in column '",
+             feature_col, "' (",
+             paste0("'", utils::head(shown, 3), "'", collapse = ", "),
+             if (anyNA(distinct)) ", <NA>" else "", "); burdenTest() tests ",
+             "one feature at a time -- test each feature separately, or ",
+             "use burdenTest_all() on an isotwas_model/isotwas_result")
+      }
+      feature_one <- distinct[1]
     }
   }
 
