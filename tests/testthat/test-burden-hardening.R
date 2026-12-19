@@ -126,6 +126,59 @@ test_that("oversized exact requests fall back to Monte Carlo, visibly", {
   expect_equal(r$perm_B, 50L)
 })
 
+test_that("factor columns coerce via character, never level codes", {
+  # Reviewer fixture: as.numeric(factor(Z)) would read 1/2 codes and flip
+  # the sign of the burden.
+  mod <- bmod(c("rs1", "rs2"), c(.4, .2), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", factor(c("-4", "2")))
+  r <- run_burden(mod, ss, bld(mod$SNP))
+  expect_equal(r$Z, (.4 * -4 + .2 * 2) / sqrt(.4^2 + .2^2))
+  # factor weights and R2 read the same way (R2 as code 1 would pass the
+  # cutoff; as text 0.001 it must not).
+  mod_f <- mod
+  mod_f$Weight <- factor(c(".4", ".2"))
+  mod_f$R2 <- factor(c("0.5", "0.5"))
+  expect_equal(run_burden(mod_f, bgwas(mod$SNP, "T", "C", c(-4, 2)),
+                          bld(mod$SNP))$Z, r$Z)
+  mod_f$R2 <- factor(c("0.001", "0.001"))
+  expect_equal(run_burden(mod_f, bgwas(mod$SNP, "T", "C", c(-4, 2)),
+                          bld(mod$SNP))$status, "untestable")
+  # factor beta/se: z = beta/se per SNP
+  ss_b <- data.frame(SNP = mod$SNP, A1 = "T", A2 = "C",
+                     BETA = factor(c("-4", "2")), SE = factor(c("2", "1")),
+                     stringsAsFactors = FALSE)
+  rb <- burdenTest(bmod(mod$SNP, c(1, 1), c("T", "T"), c("C", "C")),
+                   bld(mod$SNP), "G", ss_b, a1 = "A1", a2 = "A2",
+                   beta = "BETA", se = "SE", alpha = 1)
+  expect_equal(rb$Z, 0)  # (-4/2 + 2/1) / sqrt(2) with equal weights
+  # factor positions under usePos
+  mod_p <- data.frame(Feature = "tx1", SNP = mod$SNP, Chromosome = "1",
+                      Position = factor(c("100", "200")), Weight = c(1, 1),
+                      R2 = .5, ALT = c("T", "T"), REF = c("C", "C"),
+                      stringsAsFactors = FALSE)
+  ss_p <- data.frame(Chr = "1", Pos = factor(c("100", "200")), A1 = "T",
+                     A2 = "C", Z = c(2, 2), stringsAsFactors = FALSE)
+  rp <- burdenTest(mod_p, bld(c("1:100", "1:200")), "G", ss_p, chr = "Chr",
+                   pos = "Pos", a1 = "A1", a2 = "A2", Z = "Z",
+                   usePos = TRUE, alpha = 1)
+  expect_equal(rp$Z, 4 / sqrt(2))
+})
+
+test_that("factor window Z keeps its names for reordering", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("A", "A"), c("C", "C"))
+  ss <- bgwas(mod$SNP, c("A", "A"), c("C", "C"), c(3, 1))
+  snps <- c("rs1", "rs2", "rs3")
+  R <- bld(snps)
+  run <- function(z) burdenTest(mod, bld(mod$SNP), "G", ss, a1 = "A1",
+                                a2 = "A2", Z = "Z", alpha = 1,
+                                perm_method = "window",
+                                window = list(snp = snps, z = z, R = R))
+  z_named <- factor(c("1", "3", "2"), levels = c("1", "2", "3"))
+  names(z_named) <- c("rs2", "rs1", "rs3")  # shuffled names: reorder by name
+  expect_equal(run(z_named)$permute.P,
+               run(c(rs1 = 3, rs2 = 1, rs3 = 2))$permute.P)
+})
+
 test_that("usePos keys keep chromosome labels verbatim (chr1 panels)", {
   mod <- data.frame(Feature = "tx1", SNP = c("rs1", "rs2"),
                     Chromosome = "chr1", Position = c(100, 200),

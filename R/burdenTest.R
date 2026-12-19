@@ -23,7 +23,9 @@
 #' SNP keys are trimmed of surrounding whitespace; missing or empty model
 #' keys are an error, and GWAS rows whose key can never match a model SNP
 #' are ignored. Duplicate keys are collapsed only when every compared
-#' field (weight, alleles, Z/SE and coordinates) agrees.
+#' field (weight, alleles, Z/SE and coordinates) agrees. Numeric fields
+#' (Z, beta, SE, weights, R2, positions) may be factors; they are read
+#' through their character labels, never through factor level codes.
 #'
 #' @param mod Model for a given isoform. Can be:
 #'   - A data.frame in legacy format with columns: Feature, SNP, Weight, R2, etc.
@@ -215,7 +217,7 @@ burdenTest <- function(mod,
   gw_chr <- if (!is.null(chr) && chr %in% colnames(sumStats))
     as.character(sumStats[[chr]]) else rep(NA_character_, nrow(sumStats))
   gw_pos <- if (!is.null(pos) && pos %in% colnames(sumStats))
-    suppressWarnings(as.numeric(sumStats[[pos]]))
+    .as_numeric(sumStats[[pos]])
   else rep(NA_real_, nrow(sumStats))
   gw_a1 <- if (has_gwas_alleles)
     toupper(trimws(as.character(sumStats[[a1]])))
@@ -228,14 +230,14 @@ burdenTest <- function(mod,
   se_gate <- FALSE
   if (!is.null(Z)) {
     if (!(Z %in% colnames(sumStats))) stop("sumStats has no Z column '", Z, "'")
-    gw_z <- suppressWarnings(as.numeric(sumStats[[Z]]))
+    gw_z <- .as_numeric(sumStats[[Z]])
     gw_se <- rep(NA_real_, nrow(sumStats))
   } else {
     if (!(beta %in% colnames(sumStats)) || !(se %in% colnames(sumStats))) {
       stop("sumStats needs beta and SE columns '", beta, "'/'", se, "'")
     }
-    gw_se <- suppressWarnings(as.numeric(sumStats[[se]]))
-    gw_z <- suppressWarnings(as.numeric(sumStats[[beta]])) /
+    gw_se <- .as_numeric(sumStats[[se]])
+    gw_z <- .as_numeric(sumStats[[beta]]) /
       ifelse(is.finite(gw_se) & gw_se > 0, gw_se, NA_real_)
     se_gate <- TRUE
   }
@@ -244,7 +246,7 @@ burdenTest <- function(mod,
   mod_pos_col <- .first_col(mod, c("Position", pos, "BP", "Pos", "pos"))
 
   if ("R2" %in% colnames(mod) && nrow(mod) > 0) {
-    r2 <- suppressWarnings(as.numeric(mod$R2[1]))
+    r2 <- .as_numeric(mod$R2[1])
     if (is.finite(r2) && r2 <= R2cutoff) {
       return(.burden_row(gene = gene, feature = feature_one,
                          status = "untestable",
@@ -258,7 +260,7 @@ burdenTest <- function(mod,
   mod_chr_v <- if (!is.null(mod_chr_col)) as.character(mod[[mod_chr_col]])
                else rep(NA_character_, nrow(mod))
   mod_pos_v <- if (!is.null(mod_pos_col))
-    suppressWarnings(as.numeric(mod[[mod_pos_col]]))
+    .as_numeric(mod[[mod_pos_col]])
   else rep(NA_real_, nrow(mod))
   if (usePos && (anyNA(mod_chr_v) || any(!is.finite(mod_pos_v)))) {
     stop("model: usePos = TRUE needs non-missing chromosome and finite ",
@@ -272,7 +274,7 @@ burdenTest <- function(mod,
   gw_key <- .burden_keys(gw_chr, gw_pos, gw_snp, usePos, "sumStats")
 
   mw <- data.frame(key = mod_key,
-                   Weight = suppressWarnings(as.numeric(mod$Weight)),
+                   Weight = .as_numeric(mod$Weight),
                    counted = if (has_mod_alleles)
                      toupper(trimws(as.character(mod[[a1_mod]])))
                    else NA_character_,

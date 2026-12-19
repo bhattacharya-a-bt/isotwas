@@ -105,7 +105,7 @@ NULL
   z_names <- names(z_in)
   R_mat <- tryCatch(as.matrix(R_in), error = function(e) NULL)
   if (is.null(R_mat) || !is.numeric(R_mat)) return(invalid)
-  z_num <- tryCatch(suppressWarnings(as.numeric(z_in)),
+  z_num <- tryCatch(.as_numeric(z_in),
                     error = function(e) NULL)
   if (is.null(z_num)) return(invalid)
 

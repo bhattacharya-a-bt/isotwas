@@ -7,6 +7,15 @@
 #' @noRd
 NULL
 
+# Numeric coercion through character for factors: as.numeric(factor(...))
+# uses level codes (1, 2, ...), which would silently corrupt e.g. a factor
+# Z/weight/position column from a table read with stringsAsFactors. Names
+# are preserved (window Z reordering matches on them afterwards).
+.as_numeric <- function(x) {
+  if (is.factor(x)) x <- as.character(x)
+  suppressWarnings(as.numeric(x))
+}
+
 .first_col <- function(df, candidates) {
   candidates <- candidates[!is.null(candidates)]
   hit <- candidates[candidates %in% colnames(df)]
