@@ -75,7 +75,7 @@ default) or across the full training window (\code{"window"}).}
 \item{perm_seed}{Optional integer seed for reproducible Monte Carlo draws.}
 
 \item{window}{For window tests, \code{list(snp, z, R)} with all training
-SNP IDs, GWAS Z scores and LD. See Details for coding.}
+SNP IDs, Z scores and LD in training-panel coding.}
 
 \item{ld_alleles}{Optional data frame with SNP, coded and other columns
 describing the alleles of a bare LD matrix.}
@@ -102,4 +102,6 @@ For models from \code{\link{compute_isotwas}}, match each
   transcript's weight table to the training SNPs and add the counted
   and other alleles. For large inputs, subset GWAS rows to the union
   of model SNPs first. Supply the full training window separately.
+  Before calling \code{\link{p_screen}}, record excluded transcripts
+  and keep only successful rows with finite P-values.
 }

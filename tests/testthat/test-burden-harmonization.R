@@ -316,6 +316,49 @@ test_that("missing LD map rows are mismatches and give no strand evidence", {
   expect_equal(r$n_palindromic_unresolved, 0L)
 })
 
+test_that("only retained palindromes count as unresolved", {
+  # All palindromes, so no strand evidence from any source.
+  mod <- bmod(c("rs1", "rs2", "rs3"), c(1, 1, 1), rep("A", 3), rep("T", 3))
+  ss <- bgwas(mod$SNP, "A", "T", c(2, 2, 2))
+  expect_equal(run_burden(mod, ss, bld(mod$SNP))$n_palindromic_unresolved, 3L)
+  r <- run_burden(mod, ss, bld(mod$SNP[1:2]))
+  expect_equal(r$n_not_in_ld, 1L); expect_equal(r$n_palindromic_unresolved, 2L)
+  map <- data.frame(SNP = mod$SNP, coded = c("A", "A", "G"), other = "T")
+  r <- run_burden(mod, ss, bld(mod$SNP), ld_alleles = map)
+  expect_equal(r$n_ld_allele_mismatch, 1L)
+  expect_equal(r$n_palindromic_unresolved, 2L)
+  r <- run_burden(mod, ss, bld("rsX"))
+  expect_equal(r$status, "untestable")
+  expect_equal(r$n_palindromic_unresolved, 0L)
+})
+
+test_that("neighbours tied at the nearest position all count, in any row order", {
+  pal <- c(FALSE, FALSE, TRUE, FALSE, FALSE)
+  drops <- function(comp, pos, o) any(.palindrome_drops(
+    "nearest", pal[o], comp[o], rep("1", 5), pos[o])$drop)
+  for (o in list(1:5, 5:1, c(2, 1, 3, 5, 4), c(4, 2, 5, 1, 3))) {
+    for (i in c(1, 2, 4, 5)) {  # one complemented SNP in a tied pair
+      expect_true(drops(seq_len(5) == i, c(100, 100, 200, 300, 300), o))
+    }
+    # A complemented SNP beyond the nearest position does not count.
+    expect_false(drops(c(TRUE, FALSE, FALSE, FALSE, TRUE),
+                       c(50, 100, 200, 300, 350), o))
+  }
+})
+
+test_that("NULL model allele columns behave like missing ones", {
+  mod <- bmod("rs1", 1, "T", "C"); ss <- bgwas("rs1", "T", "C", 2)
+  map <- data.frame(SNP = "rs1", coded = "T", other = "C")
+  for (nul in list(list(a1_mod = NULL), list(a2_mod = NULL),
+                   list(a1_mod = NULL, a2_mod = NULL))) {
+    run <- function(...) do.call(run_burden,
+                                 c(list(mod, ss, bld("rs1"), ...), nul))
+    expect_error(run(), "missing allele metadata")
+    expect_equal(run(prealigned = TRUE)$Z, 2)
+    expect_error(run(prealigned = TRUE, ld_alleles = map), "LD allele coding")
+  }
+})
+
 test_that("selected permutations count ties exactly; 1-SNP marks not_testable", {
   mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
   ss <- bgwas(mod$SNP, "T", "C", c(2, 0))

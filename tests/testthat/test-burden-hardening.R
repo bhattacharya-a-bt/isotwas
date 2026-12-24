@@ -369,3 +369,10 @@ test_that("dense and sparse LD share name checks and used-entry finiteness", {
     expect_equal(r$status, "untestable"); expect_equal(r$n_not_in_ld, 2L)
   }
 })
+
+test_that("missing alleles in duplicate LD map rows are compared explicitly", {
+  al <- data.frame(SNP = c("rs", "rs"), coded = NA_character_, other = "G")
+  expect_equal(nrow(.norm_ld_alleles(al)), 1L)
+  al$coded[2] <- "T"
+  expect_error(.norm_ld_alleles(al), "conflicting duplicate")
+})

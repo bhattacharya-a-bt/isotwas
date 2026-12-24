@@ -10,13 +10,18 @@
   The default palindrome rule uses nearby strand matches.
 * **Permutation tests:** `perm_method = "window"` places weights across
   `window = list(snp, z, R)` and recomputes LD variance for each placement.
-  The default remains `"selected"`. Both tests count ties in the tail,
+  The default remains `"selected"`. Fix the counted allele for every SNP
+  before testing: selected permutations use model coding and window
+  permutations use training-window coding. Recoding individual SNPs can
+  change the permutation P-value even when the burden Z is unchanged.
+  Both tests count ties in the tail,
   exclude invalid variances and support seeded Monte Carlo sampling.
   An inconsistent window leaves `permute.P` missing; check `perm_status`.
 * **Input and output checks:** conflicting duplicate keys and mixed-feature
   tables raise errors. Numeric factors use their labels. Explicit Z scores
   take precedence over beta and SE. Results include filtering counts,
-  retained weight coverage and permutation diagnostics.
+  retained weight coverage and permutation diagnostics. Inspect `status`
+  and report exclusions before passing finite P-values to `p_screen()`.
 
 ## Faster model training, same estimates
 

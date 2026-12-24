@@ -135,7 +135,8 @@ NULL
     placed <- is.finite(pos[cg]) & length(kn) > 0L
     near <- cg[placed]; rest <- cg[!placed]
     if (length(near)) {
-      kn <- kn[order(pos[kn])]; kp <- pos[kn]; kf <- comp[kn]
+      # One flag per position: any complemented SNP there counts.
+      kp <- sort(unique(pos[kn])); kf <- kp %in% pos[kn[comp[kn]]]
       l <- findInterval(pos[near], kp)
       left <- l >= 1L & kf[pmax(l, 1L)]
       right <- l < length(kp) & kf[pmin(l + 1L, length(kp))]
@@ -181,8 +182,8 @@ NULL
   dup <- unique(out$SNP[duplicated(out$SNP)])
   for (k in dup) {
     rows <- which(out$SNP == k)
-    if (!all(out$coded[rows] == out$coded[rows[1]]) ||
-        !all(out$other[rows] == out$other[rows[1]])) {
+    if (length(unique(out$coded[rows])) > 1L ||
+        length(unique(out$other[rows])) > 1L) {
       stop("LD allele map: conflicting duplicate rows for SNP '", k, "'")
     }
   }

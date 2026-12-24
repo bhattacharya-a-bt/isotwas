@@ -116,8 +116,8 @@ an isotwas_result. Its \code{comparison} table holds each method's
   model that selected no SNPs as described in Details, so a method can show
   the highest R-squared in \code{comparison} without being selected.
   \code{univariate_methods} lists the univariate fitters used.
-  \code{cv_mode_requested} records the request; \code{cv_mode} and
-  the logical flag \code{nested_cv} report the effective mode.
+  \code{cv_mode_requested} records the request. At the top level,
+  \code{cv_mode} and \code{nested_cv} report the driver's scoring mode.
 }
 \description{
 Supply sample-matched genotype and expression matrices. The best
@@ -157,7 +157,9 @@ empty is labelled NA.
 before predicting its holdout. Both modes fit final weights on all
 samples. Changing modes can change scores, the winning method and
 downstream transcript-to-gene weights. BLUP and SuSiE tune nothing
-across folds; joinet already refits within external folds.
+across folds; joinet already refits within external folds. These three
+fitters record the mode in \code{cv_mode} but leave their own
+\code{nested_cv} flag FALSE because they add no outer loop.
 
 Neither mode independently validates the entire pipeline. MRCE selects
 among Omega candidates estimated from all samples. The transcript-to-gene

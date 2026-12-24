@@ -73,7 +73,7 @@ default) or across the full training window (\code{"window"}).}
 \item{perm_seed}{Optional integer seed for reproducible Monte Carlo draws.}
 
 \item{window}{For window tests, \code{list(snp, z, R)} with all training
-SNP IDs, GWAS Z scores and LD. See Details for coding.}
+SNP IDs, Z scores and LD in training-panel coding.}
 
 \item{ld_alleles}{Optional data frame with SNP, coded and other columns
 describing the alleles of a bare LD matrix.}
@@ -97,13 +97,14 @@ One row with Gene, Feature, Z, P, permute.P, topSNP, topSNP.P,
 \description{
 Combine model weights, GWAS Z scores and linkage disequilibrium (LD).
 Supply both allele pairs and either \code{Z} or \code{beta} and \code{se}.
+For permutations, fix the counted allele for each SNP before testing.
 Use \code{\link{burdenTest_all}} to test every transcript.
 }
 \details{
 \strong{Matching.} Use SNP IDs across genome builds. This function
 does not convert coordinates. Complementing both alleles preserves the
-sign; swapping the counted allele reverses it. Incompatible pairs drop
-out. Supply allele columns unless you have verified alignment yourself.
+sign; swapping the counted allele reverses it. Harmonization accepts
+only biallelic A/C/G/T SNPs. Indels and incompatible pairs drop out.
 With \code{usePos = TRUE}, use LD names such as \code{1:1000000}.
 Duplicate model keys and matching GWAS rows must agree on alleles,
 values and coordinates. Legacy tables can contain only one feature.
@@ -112,7 +113,8 @@ weights by matching SNP IDs to the training genotype metadata.
 
 \strong{Ambiguous strands.} A/T and C/G pairs look the same on both
 strands. The nearest rule drops a pair if the closest unambiguous match
-on either side needed complementing. Each chromosome uses model
+on either side needed complementing. Any complemented match at a
+tied position counts. Each chromosome uses model
 positions if available, otherwise GWAS positions. This rule groups
 chr1 with 1. If a pair or all its neighbours lack positions, a
 majority of complemented matches triggers removal. Ties or absent
@@ -126,6 +128,13 @@ map, LD must use model coding. A map in \code{ld$alleles} or
 The test applies the palindrome rule separately to the map and flips
 both the row and column for each reversed dosage.
 
+\strong{Permutation coding.} Selected tests move signed weights in
+model coding. Window tests require the training panel's counted allele
+at every SNP, including those with zero weight. Use a fixed convention
+across analyses. Recoding individual SNPs can change the permutation
+P-value even when the observed Z is unchanged: a moved weight keeps
+its sign at its destination.
+
 \strong{Window inputs.} Use the same coded allele for Z and LD at
 each SNP. Supply \code{coded} and \code{other} vectors or an
 \code{alleles} table to translate weights to that coding. Otherwise
@@ -133,7 +142,8 @@ use model coding at overlapping SNPs. Named vectors and matrix axes
 must cover the same SNPs; unnamed inputs follow \code{snp} order.
 If omitted, IDs come from Z names or LD dimnames. Retained nonzero SNPs
 must be present with matching Z and LD after alignment (tolerance
-\code{1e-6}). Missing or inconsistent windows yield \code{NA} for
+\code{1e-6}). Sparse numeric Matrix inputs stay sparse outside the
+model overlap. Missing or inconsistent windows yield \code{NA} for
 \code{permute.P}; see \code{perm_status}. This also applies if window
 coding would exclude a palindrome used in the observed test.
 

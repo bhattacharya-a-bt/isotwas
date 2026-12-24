@@ -86,12 +86,24 @@ NULL
   })
 }
 
+# isSymmetric(tol) for a finite sparse matrix: as in all.equal(), the mean
+# difference is taken over the differing entries only, so size cannot hide it.
+.sparse_symmetric <- function(R, tol) {
+  D <- Matrix::drop0(R - Matrix::t(R))
+  xy <- sum(abs(D))
+  if (xy == 0) return(TRUE)
+  xn <- sum(abs(R * (D != 0)))
+  n <- sum(D != 0)
+  if (xn / n > tol) xy / xn <= tol else xy / n <= tol
+}
+
 # Validate and reorder a window input to a single SNP order. Named inputs
 # (names of z, each dimnamed axis of R, named coded/other) must name exactly
 # the window SNPs and are reordered by name; an unnamed R axis is taken to
 # be in snp order. Returns list(status="ok", snp, z, R, coded, other) or
-# list(status="window_invalid").
+# list(status=) saying why there is no usable window. Sparse R stays sparse.
 .window_normalize <- function(window) {
+  if (is.null(window)) return(list(status = "window_unavailable"))
   invalid <- list(status = "window_invalid")
   if (!is.list(window) && !is.environment(window)) return(invalid)
   snp_in <- window$snp %||% window$SNP
@@ -100,8 +112,15 @@ NULL
   if (is.null(z_in) || is.null(R_in)) return(invalid)
   trim_ids <- function(x) if (is.null(x)) NULL else trimws(as.character(x))
   z_names <- trim_ids(names(z_in))
-  R_mat <- tryCatch(as.matrix(R_in), error = function(e) NULL)
-  if (is.null(R_mat) || !is.numeric(R_mat)) return(invalid)
+  sparse <- inherits(R_in, "sparseMatrix")
+  if (sparse) {
+    # Numeric classes only, as for dense input; drop0() gives column storage.
+    if (!inherits(R_in, "dMatrix") || !all(is.finite(R_in@x))) return(invalid)
+    R_mat <- Matrix::drop0(R_in)
+  } else {
+    R_mat <- tryCatch(as.matrix(R_in), error = function(e) NULL)
+    if (is.null(R_mat) || !is.numeric(R_mat)) return(invalid)
+  }
   R_rows <- trim_ids(rownames(R_mat)); R_cols <- trim_ids(colnames(R_mat))
   z_num <- tryCatch(.as_numeric(z_in),
                     error = function(e) NULL)
@@ -143,11 +162,15 @@ NULL
   R_mat <- reorder_axis(R_mat, R_cols, FALSE)
   if (is.null(R_mat)) return(invalid)
   dimnames(R_mat) <- list(snp, snp)
-  if (any(!is.finite(z_num)) || any(!is.finite(R_mat)) ||
-      !isSymmetric(R_mat, tol = 1e-6)) {
-    return(invalid)
+  if (any(!is.finite(z_num))) return(invalid)
+  if (sparse) {
+    if (!.sparse_symmetric(R_mat, tol = 1e-6)) return(invalid)
+  } else {
+    if (any(!is.finite(R_mat)) || !isSymmetric(R_mat, tol = 1e-6)) {
+      return(invalid)
+    }
+    storage.mode(R_mat) <- "double"
   }
-  storage.mode(R_mat) <- "double"
 
   coded <- other_w <- NULL
   has_coded <- !is.null(window$coded)
@@ -184,10 +207,11 @@ NULL
        coded = coded, other = other_w)
 }
 
-# ref holds the model alleles and coordinates used by .coding_check().
+# ref holds the model alleles and coordinates used by .coding_check(). win is
+# a .window_normalize() result, left unevaluated unless the window is needed.
 .burden_permutation <- function(w, z, R, snp, ref, palindromic, twas_z,
                                 p_val, alpha,
-                                nperms, perm_method, perm_seed, window,
+                                nperms, perm_method, perm_seed, win,
                                 perm_exact_max) {
   out <- list(P = NA_real_, status = "not_run", B = NA_integer_,
               mc_se = NA_real_, window_n = NA_integer_,
@@ -229,9 +253,7 @@ NULL
   }
 
   # Window method: never falls back to "selected".
-  if (is.null(window)) { out$status <- "window_unavailable"; return(out) }
-  win <- .window_normalize(window)
-  if (!identical(win$status, "ok")) { out$status <- "window_invalid"; return(out) }
+  if (!identical(win$status, "ok")) { out$status <- win$status; return(out) }
   nz <- w != 0
   k <- sum(nz)
   if (k == 0L || length(win$snp) < k) {
@@ -258,7 +280,7 @@ NULL
   w_place <- w[nz] * sgn
   tol_ok <- function(a, b) all(abs(a - b) <= 1e-6 * (1 + abs(b)))
   z_overlap <- win$z[obs] * sgn
-  R_overlap <- win$R[obs, obs, drop = FALSE] * outer(sgn, sgn)
+  R_overlap <- as.matrix(win$R[obs, obs, drop = FALSE]) * outer(sgn, sgn)
   if (!tol_ok(z_overlap, z[nz]) ||
       !tol_ok(R_overlap, R[nz, nz, drop = FALSE])) {
     out$status <- "window_inconsistent_overlap"; return(out)

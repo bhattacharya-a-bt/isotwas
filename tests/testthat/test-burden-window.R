@@ -108,6 +108,28 @@ test_that("window coding supplied by the caller is honoured (signed LD)", {
                brute_window_p(c(-1, 1), c(1, 2), recoded$z, recoded$R))
 })
 
+test_that("signed placements depend on the chosen coding, even for an unused SNP", {
+  ids <- c("a", "b", "c")
+  ss <- bgwas(ids, "A", "C", c(1, 3, 2))
+  ld <- bld(ids)
+  m <- bmod(ids, 1:3, "A", "C")
+  alt <- m
+  alt$ALT[3] <- "C"; alt$REF[3] <- "A"; alt$Weight[3] <- -3
+  selected <- run_burden(m, ss, ld)
+  recoded <- run_burden(alt, ss, ld)
+  expect_equal(selected$Z, recoded$Z)
+  expect_equal(c(selected$permute.P, recoded$permute.P), c(3, 1) / 6)
+
+  window_test <- function(model, z) {
+    win <- list(snp = ids, z = z, R = ld, coded = model$ALT, other = model$REF)
+    run_burden(m[1:2, ], ss, ld, perm_method = "window", window = win)
+  }
+  original <- window_test(m, ss$Z)
+  flipped <- window_test(alt, c(1, 3, -2))
+  expect_equal(original$Z, flipped$Z)
+  expect_equal(c(original$permute.P, flipped$permute.P), c(3, 1) / 6)
+})
+
 # Brute-force counts over placements with valid variance.
 brute_window_stats <- function(w, obs, z, R) {
   k <- length(w); N <- length(z)
@@ -271,4 +293,125 @@ test_that("tie counts are reported and invalid placements leave the denominator"
   expect_equal(ri$perm_n_invalid, bi$n_invalid)
   expect_equal(ri$perm_B, bi$n_valid)
   expect_equal(ri$permute.P, bi$P)
+})
+
+# The same window LD in several sparse storage classes.
+sparse_forms <- function(R) {
+  nz <- which(R != 0, arr.ind = TRUE)
+  sp <- function(repr) Matrix::sparseMatrix(
+    i = nz[, 1], j = nz[, 2], x = R[nz], dims = dim(R),
+    dimnames = dimnames(R), repr = repr)
+  list(sp("C"), sp("T"), Matrix::Matrix(R, sparse = TRUE))
+}
+
+test_that("sparse and dense windows agree, including reordered axes", {
+  skip_if_not_installed("Matrix")
+  Rs <- win_R; Rs[4:6, 1:3] <- 0; Rs[1:3, 4:6] <- 0
+  perm <- c(3, 1, 6, 2, 5, 4)
+  D <- diag(c(-1, 1, 1, 1, 1, 1))
+  recoded <- D %*% Rs %*% D; dimnames(recoded) <- dimnames(Rs)
+  one_axis <- Rs[perm, ]; colnames(one_axis) <- NULL
+  wins <- list(
+    list(snp = win_snps, z = win_z, R = Rs),
+    list(snp = win_snps, z = win_z, R = Rs[perm, perm]),
+    list(snp = win_snps, z = win_z, R = one_axis),
+    list(snp = win_snps, z = c(-3, win_z[-1]), R = recoded,
+         coded = c("C", rep("A", 5)), other = c("A", rep("C", 5))))
+  for (w in wins) {
+    for (cap in c(10000, 0)) {
+      dense <- run_win(w, perm_exact_max = cap, perm_seed = 1)
+      expect_match(dense$perm_status, "window_(exact|random)")
+      for (R in sparse_forms(w$R)) {
+        ws <- w; ws$R <- R
+        expect_s4_class(.window_normalize(ws)$R, "sparseMatrix")
+        expect_equal(run_win(ws, perm_exact_max = cap, perm_seed = 1), dense)
+      }
+    }
+  }
+})
+
+test_that("invalid sparse windows are rejected like dense ones", {
+  skip_if_not_installed("Matrix")
+  sparse <- function(m) Matrix::Matrix(m, sparse = TRUE)
+  status <- function(R) {
+    run_win(list(snp = win_snps, z = win_z, R = R))$perm_status
+  }
+  asym <- win_R; asym[5, 6] <- 0.9
+  inf <- win_R; inf[5, 6] <- inf[6, 5] <- Inf
+  miss <- win_R; miss[5, 6] <- miss[6, 5] <- NA
+  named <- win_R; dimnames(named) <- rep(list(c(win_snps[-6], "rsX")), 2)
+  for (R in list(asym, inf, miss, named, win_R[-6, -6], win_R[, -6],
+                 win_R != 0)) {
+    expect_equal(status(R), "window_invalid")
+    expect_s4_class(sparse(R), "sparseMatrix")
+    expect_equal(status(sparse(R)), "window_invalid")
+  }
+  near <- win_R; near[5, 6] <- near[5, 6] * (1 + 1e-8)
+  off <- win_R; off[1, 2] <- off[2, 1] <- 0.31
+  for (f in list(identity, sparse)) {
+    expect_equal(status(f(near)), "window_exact")
+    expect_equal(status(f(off)), "window_inconsistent_overlap")
+  }
+})
+
+test_that("large sparse and diagonal windows run without a dense panel", {
+  skip_if_not_installed("Matrix")
+  N <- 100000L  # 80 GB if densified
+  ids <- paste0("rs", seq_len(N))
+  z <- rep(c(3, 1, 0, -2), length.out = N)
+  run <- function(R) burdenTest(
+    win_mod, bld(c("rs1", "rs2")), "G", win_ss, a1 = "A1", a2 = "A2",
+    Z = "Z", alpha = 1, perm_method = "window", nperms = 200, perm_seed = 3,
+    window = list(snp = ids, z = z, R = R))
+  I <- Matrix::Diagonal(N)
+  r <- run(I)
+  expect_equal(r$perm_status, "window_random")
+  expect_equal(r$perm_window_n, N); expect_equal(r$perm_B, 200L)
+  band <- function(i, j) Matrix::sparseMatrix(
+    i = c(seq_len(N), i), j = c(seq_len(N), j),
+    x = c(rep(1, N), rep(.5, length(i))), dimnames = list(ids, ids))
+  # One asymmetric entry is not averaged away by the size of the panel.
+  expect_equal(run(band(N, N - 1L))$perm_status, "window_invalid")
+  sym <- band(c(N, N - 1L), c(N - 1L, N))
+  o <- rev(seq_len(N))
+  expect_equal(run(sym)$perm_status, "window_random")
+  expect_equal(run(sym[o, o]), run(sym))
+  # The observed LD may be a large diagonal panel too.
+  dimnames(I) <- list(ids, ids)
+  expect_equal(run_burden(win_mod, win_ss, I)$Z, 4 / sqrt(2))
+})
+
+test_that("burdenTest_all normalizes a needed window once, and only then", {
+  skip_if_not_installed("Matrix")
+  mk <- function(id, snp) create_transcript_model(id,
+    data.frame(SNP = snp, Weight = 1, ALT = "A", REF = "C",
+               stringsAsFactors = FALSE), .5, .01, c(1, 1))
+  tx <- list(txA = mk("txA", "rs1"), txB = mk("txB", c("rs1", "rs2")),
+             txC = mk("txC", "rs2"))
+  model <- create_isotwas_model("test", tx, n_samples = 2, n_snps = 2)
+  calls <- 0L
+  normalize <- .window_normalize
+  local_mocked_bindings(.window_normalize = function(window) {
+    calls <<- calls + 1L
+    normalize(window)
+  })
+  run <- function(f, m, window, alpha = 1) f(
+    m, win_R[1:2, 1:2], "G", win_ss, a1 = "A1", a2 = "A2", Z = "Z",
+    alpha = alpha, perm_method = "window", window = window)
+  sparse <- win_obj; sparse$R <- Matrix::Matrix(win_R, sparse = TRUE)
+  all_tx <- run(burdenTest_all, model, sparse)
+  expect_equal(calls, 1L)
+  expect_equal(all_tx$perm_status, rep("window_exact", 3))
+  one <- lapply(unname(tx), function(m) run(burdenTest, m, win_obj))
+  expect_equal(all_tx, do.call(rbind, one))
+  # Nothing reaches alpha: the window is never read.
+  calls <- 0L
+  r <- run(burdenTest_all, model, stop("window was read"), alpha = 0)
+  expect_equal(r$perm_status, rep("not_run", 3)); expect_equal(calls, 0L)
+  # Input that claims to be normalized is still validated.
+  fake <- c(list(status = "ok"), win_obj); fake$z <- fake$z[-1]
+  expect_equal(run(burdenTest_all, model, fake)$perm_status,
+               rep("window_invalid", 3))
+  expect_equal(run(burdenTest_all, model, NULL)$perm_status,
+               rep("window_unavailable", 3))
 })
