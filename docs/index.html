@@ -40,6 +40,7 @@
     <li><a class="dropdown-item" href="articles/stageassoc.html">Run isoTWAS associations</a></li>
   </ul>
 </li>
+<li class="nav-item"><a class="nav-link" href="news/index.html">Changelog</a></li>
       </ul>
 <ul class="navbar-nav">
 <li class="nav-item"><form class="form-inline" role="search">
@@ -57,6 +58,12 @@
 </h1></div>
 <p>Welcome to isotwas, a package that facilitates isoform-level transcriptome wide association studies (TWAS). This package contains models to train multivariate predictive models of isoform-level expression and run isoform-level trait mapping to identify genetic associations with complex traits.</p>
 <p>To install: <code>devtools::install_github("bhattacharya-a-bt/isotwas")</code></p>
+<div class="section level2">
+<h2 id="training-and-association-defaults">Training and association defaults<a class="anchor" aria-label="anchor" href="#training-and-association-defaults"></a>
+</h2>
+<p><a href="articles/pipeline.html">Training</a> uses plain cross-validation. Set <code>cv_mode = "nested"</code> to retune inside each outer training fold.</p>
+<p><a href="articles/stageassoc.html">Association testing</a> uses full-window permutations. Supply <code>window = list(snp, z, R)</code> in training-panel coding. Without it, the permutation P-value is missing. Use <code>perm_method = "selected"</code> to shuffle weights only among retained model SNPs.</p>
+</div>
 </div>
   </main><aside class="col-md-3"><div class="license">
 <h2 data-toc-skip>License</h2>

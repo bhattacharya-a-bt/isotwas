@@ -24,6 +24,7 @@ Uses Jaccard similarity: |A ∩ B| / |A ∪ B|"></head><body>
     <li><a class="dropdown-item" href="../articles/pipeline.html">Train an isoTWAS model</a></li>
     <li><a class="dropdown-item" href="../articles/stageassoc.html">Run isoTWAS associations</a></li>
   </ul></li>
+<li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
       </ul></div>
@@ -75,6 +76,18 @@ for that isoform. Names should match isoform/transcript IDs.</p></dd>
 <li><p>"overlap": Overlap coefficient = |shared| / min(|A|, |B|)</p></li>
 <li><p>"count": Raw count of shared exons</p></li>
 </ul></div>
+    <div class="section level2">
+    <h2 id="note">Note<a class="anchor" aria-label="anchor" href="#note"></a></h2>
+    <p>Similarity here is over exon IDENTIFIERS, so two isoforms score as
+  dissimilar whenever they share sequence through exons that carry different
+  IDs – which is what happens at an alternative 5' or 3' end, where the
+  exons overlap heavily but are not the same exon. For a measure based on
+  shared exonic base pairs, use <code><a href="similarity_from_gtf.html">similarity_from_gtf</a></code>.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
+    <div class="dont-index"><p><code><a href="similarity_from_gtf.html">similarity_from_gtf</a></code></p></div>
+    </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>
