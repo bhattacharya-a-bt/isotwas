@@ -37,8 +37,8 @@ burdenTest(
 \item{mod}{One transcript model, a legacy table with SNP and Weight,
 or an isotwas_model (first transcript only).}
 
-\item{ld}{SNP-named LD matrix in model coding, or \code{list(R, alleles)}
-with a coding map. See Details.}
+\item{ld}{SNP-named dosage correlation matrix in model coding, or
+\code{list(R, alleles)} with a coding map.}
 
 \item{gene}{Gene name for the output.}
 
@@ -58,7 +58,8 @@ with a coding map. See Details.}
 
 \item{featureName}{Model column identifying the transcript.}
 
-\item{R2cutoff}{Minimum predictive R-squared (exclusive).}
+\item{R2cutoff}{If the model supplies R2, it must be finite and strictly
+above this threshold.}
 
 \item{alpha}{Burden P-value threshold for running permutations.}
 
@@ -112,7 +113,8 @@ For fitted transcripts, add ALT (counted) and REF (other) to the
 weights by matching SNP IDs to the training genotype metadata.
 
 \strong{Ambiguous strands.} A/T and C/G pairs look the same on both
-strands. The nearest rule drops a pair if the closest unambiguous match
+strands. Each transcript supplies its own strand evidence. The nearest
+rule drops a pair if the closest unambiguous match
 on either side needed complementing. Any complemented match at a
 tied position counts. Each chromosome uses model
 positions if available, otherwise GWAS positions. This rule groups
@@ -121,12 +123,14 @@ majority of complemented matches triggers removal. Ties or absent
 evidence leave the pair unresolved. Retained pairs use the sign
 implied by the letters. Use \code{"drop"} to exclude all such pairs.
 
-\strong{LD coding.} Supply a square matrix with unique SNP IDs on both
-axes. The retained submatrix must be finite and symmetric. Without a
+\strong{LD coding.} Supply dosage correlations with unique SNP IDs on
+both axes. The retained and window matrices must be finite, symmetric
+and have unit diagonals (tolerance \code{1e-6}). Without a
 map, LD must use model coding. A map in \code{ld$alleles} or
 \code{ld_alleles} requires model alleles even with \code{prealigned}.
 The test applies the palindrome rule separately to the map and flips
-both the row and column for each reversed dosage.
+both the row and column for each reversed dosage. GWAS alignment counts
+precede LD filtering; \code{nSNP_used} counts the final set.
 
 \strong{Permutation coding.} Selected tests move signed weights in
 model coding. Window tests require the training panel's counted allele

@@ -37,8 +37,8 @@ burdenTest_all(
 \arguments{
 \item{model}{An isotwas_model or isotwas_result object.}
 
-\item{ld}{SNP-named LD matrix in model coding, or \code{list(R, alleles)}
-with a coding map. See Details.}
+\item{ld}{SNP-named dosage correlation matrix in model coding, or
+\code{list(R, alleles)} with a coding map.}
 
 \item{gene}{Gene name for the output.}
 
@@ -54,7 +54,8 @@ with a coding map. See Details.}
 
 \item{beta, se}{GWAS effect and standard error column names when Z is NULL.}
 
-\item{R2cutoff}{Minimum predictive R-squared (exclusive).}
+\item{R2cutoff}{If the model supplies R2, it must be finite and strictly
+above this threshold.}
 
 \item{alpha}{Burden P-value threshold for running permutations.}
 

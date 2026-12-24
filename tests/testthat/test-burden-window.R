@@ -330,6 +330,21 @@ test_that("sparse and dense windows agree, including reordered axes", {
   }
 })
 
+test_that("dosage covariance cannot silently replace correlation", {
+  w <- win_obj
+  w$R[6, 6] <- 0.25
+  expect_equal(run_win(w)$perm_status, "window_invalid")
+  w$R <- Matrix::Matrix(w$R, sparse = TRUE)
+  expect_equal(run_win(w)$perm_status, "window_invalid")
+  expect_error(run_burden(win_mod, win_ss, win_R / 4), "unit diagonal")
+})
+
+test_that("aligned symmetric LD keeps triangular storage", {
+  win <- win_obj
+  win$R <- Matrix::forceSymmetric(Matrix::Matrix(win_R, sparse = TRUE))
+  expect_s4_class(.window_normalize(win)$R, "symmetricMatrix")
+})
+
 test_that("invalid sparse windows are rejected like dense ones", {
   skip_if_not_installed("Matrix")
   sparse <- function(m) Matrix::Matrix(m, sparse = TRUE)

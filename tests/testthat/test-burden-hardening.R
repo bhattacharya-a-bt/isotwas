@@ -370,6 +370,13 @@ test_that("dense and sparse LD share name checks and used-entry finiteness", {
   }
 })
 
+test_that("missing R2 cannot pass the prediction threshold", {
+  mod <- bmod("rs1", 1, "A", "C", r2 = NA_real_)
+  r <- run_burden(mod, bgwas("rs1", "A", "C", 2), bld("rs1"))
+  expect_equal(r$status, "untestable")
+  expect_true(is.na(r$P))
+})
+
 test_that("missing alleles in duplicate LD map rows are compared explicitly", {
   al <- data.frame(SNP = c("rs", "rs"), coded = NA_character_, other = "G")
   expect_equal(nrow(.norm_ld_alleles(al)), 1L)

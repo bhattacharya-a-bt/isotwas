@@ -155,6 +155,7 @@ NULL
     if (is.null(dn)) return(M)
     if (!valid_ids(dn) || !setequal(dn, snp)) return(NULL)
     idx <- match(snp, dn)
+    if (identical(idx, seq_len(N))) return(M)  # Preserve symmetric storage.
     if (rows) M[idx, , drop = FALSE] else M[, idx, drop = FALSE]
   }
   R_mat <- reorder_axis(R_mat, R_rows, TRUE)
@@ -163,6 +164,7 @@ NULL
   if (is.null(R_mat)) return(invalid)
   dimnames(R_mat) <- list(snp, snp)
   if (any(!is.finite(z_num))) return(invalid)
+  if (!isTRUE(all(abs(Matrix::diag(R_mat) - 1) <= 1e-6))) return(invalid)
   if (sparse) {
     if (!.sparse_symmetric(R_mat, tol = 1e-6)) return(invalid)
   } else {

@@ -7,8 +7,8 @@
 #'
 #' @param mod One transcript model, a legacy table with SNP and Weight,
 #'   or an isotwas_model (first transcript only).
-#' @param ld SNP-named LD matrix in model coding, or \code{list(R, alleles)}
-#'   with a coding map. See Details.
+#' @param ld SNP-named dosage correlation matrix in model coding, or
+#'   \code{list(R, alleles)} with a coding map.
 #' @param gene Gene name for the output.
 #' @param sumStats Data frame of GWAS summary statistics.
 #' @param chr,pos GWAS chromosome and position column names.
@@ -18,7 +18,8 @@
 #' @param Z GWAS Z-score column name. Takes precedence over beta and se.
 #' @param beta,se GWAS effect and standard error column names when Z is NULL.
 #' @param featureName Model column identifying the transcript.
-#' @param R2cutoff Minimum predictive R-squared (exclusive).
+#' @param R2cutoff If the model supplies R2, it must be finite and strictly
+#'   above this threshold.
 #' @param alpha Burden P-value threshold for running permutations.
 #' @param nperms Number of Monte Carlo draws.
 #' @param usePos Match by chromosome and position. Requires a common build
@@ -55,7 +56,8 @@
 #' weights by matching SNP IDs to the training genotype metadata.
 #'
 #' \strong{Ambiguous strands.} A/T and C/G pairs look the same on both
-#' strands. The nearest rule drops a pair if the closest unambiguous match
+#' strands. Each transcript supplies its own strand evidence. The nearest
+#' rule drops a pair if the closest unambiguous match
 #' on either side needed complementing. Any complemented match at a
 #' tied position counts. Each chromosome uses model
 #' positions if available, otherwise GWAS positions. This rule groups
@@ -64,12 +66,14 @@
 #' evidence leave the pair unresolved. Retained pairs use the sign
 #' implied by the letters. Use \code{"drop"} to exclude all such pairs.
 #'
-#' \strong{LD coding.} Supply a square matrix with unique SNP IDs on both
-#' axes. The retained submatrix must be finite and symmetric. Without a
+#' \strong{LD coding.} Supply dosage correlations with unique SNP IDs on
+#' both axes. The retained and window matrices must be finite, symmetric
+#' and have unit diagonals (tolerance \code{1e-6}). Without a
 #' map, LD must use model coding. A map in \code{ld$alleles} or
 #' \code{ld_alleles} requires model alleles even with \code{prealigned}.
 #' The test applies the palindrome rule separately to the map and flips
-#' both the row and column for each reversed dosage.
+#' both the row and column for each reversed dosage. GWAS alignment counts
+#' precede LD filtering; \code{nSNP_used} counts the final set.
 #'
 #' \strong{Permutation coding.} Selected tests move signed weights in
 #' model coding. Window tests require the training panel's counted allele
@@ -260,7 +264,7 @@ burdenTest <- function(mod,
 
   if ("R2" %in% colnames(mod) && nrow(mod) > 0) {
     r2 <- .as_numeric(mod$R2[1])
-    if (is.finite(r2) && r2 <= R2cutoff) {
+    if (!is.finite(r2) || r2 <= R2cutoff) {
       return(.burden_row(gene = gene, feature = feature_one,
                          status = "untestable",
                          reason = paste0('The isoform is not predicted at R2 > ',
@@ -407,6 +411,9 @@ burdenTest <- function(mod,
   }
 
   R_used <- .ld_subset(ld_obj, d$key)
+  if (any(abs(diag(R_used) - 1) > 1e-6)) {
+    stop("LD must be a dosage correlation matrix with unit diagonal")
+  }
   if (any(sign_ld != 1)) R_used <- R_used * outer(sign_ld, sign_ld)
   if (!isSymmetric(R_used, tol = 1e-6)) {
     stop("LD matrix for the retained SNPs is not symmetric")
