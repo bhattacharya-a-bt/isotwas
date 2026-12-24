@@ -318,19 +318,17 @@ burdenTest <- function(mod,
   counts$n_invalid_weight <- sum(!ok); d <- d[ok, , drop = FALSE]
 
   ok <- is.finite(d$Z) & (!se_gate | (is.finite(d$SE) & d$SE > 0))
-  if (!prealigned) {
-    valid_a <- function(a) !is.na(a) & a %in% c("A", "C", "G", "T")
-    ok <- ok & valid_a(d$counted) & valid_a(d$other_m) &
-      valid_a(d$A1) & valid_a(d$A2) & d$counted != d$other_m & d$A1 != d$A2
-  }
   counts$n_invalid_z <- sum(!ok); d <- d[ok, , drop = FALSE]
 
   if (prealigned) {
     d$sign <- rep(1, nrow(d))
     counts$n_aligned <- nrow(d)
   } else {
+    valid_a <- function(a) a %in% c("A", "C", "G", "T")
+    valid <- valid_a(d$counted) & valid_a(d$other_m) &
+      valid_a(d$A1) & valid_a(d$A2) & d$counted != d$other_m & d$A1 != d$A2
     harm <- .harmonize_pairs(d$counted, d$other_m, d$A1, d$A2)
-    compat <- harm$same | harm$comp
+    compat <- valid & (harm$same | harm$comp)
     counts$n_allele_incompatible <- sum(!compat)
     d <- d[compat, , drop = FALSE]
     harm <- lapply(harm, function(x) x[compat])

@@ -16,6 +16,9 @@ test_that("the four pair relationships get the right signs (model T/C counting T
   expect_true(is.na(bad$Z))
   expect_equal(bad$n_allele_incompatible, 1L)
   expect_match(bad$reason, "no_usable_snps", fixed = TRUE)
+  missing <- one(NA_character_, "C")
+  expect_equal(missing$n_allele_incompatible, 1L)
+  expect_equal(missing$n_invalid_z, 0L)
 })
 
 test_that("mixed-sign failure: complemented SNPs no longer flip the burden", {
