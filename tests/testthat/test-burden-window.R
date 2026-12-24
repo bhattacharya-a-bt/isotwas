@@ -195,6 +195,38 @@ test_that("window coding signs: strand-only letters vs swapped physical allele",
   expect_equal(run_win(both)$perm_status, "window_invalid")
 })
 
+test_that("window SNP names are trimmed everywhere before matching", {
+  base <- run_win(win_obj)$permute.P
+  pad <- paste0(" ", win_snps, " ")
+  z <- win_z; names(z) <- pad
+  R <- win_R; dimnames(R) <- list(pad, paste0(win_snps, "\t"))
+  coded <- rep("A", 6); other <- rep("C", 6)
+  names(coded) <- pad; names(other) <- pad
+  expect_equal(run_win(list(snp = win_snps, z = z, R = R, coded = coded,
+                            other = other))$permute.P, base)
+  expect_equal(run_win(list(snp = pad, z = win_z, R = win_R))$permute.P, base)
+  expect_equal(run_win(list(z = z, R = R))$permute.P, base)
+  expect_equal(run_win(list(z = win_z, R = R))$permute.P, base)
+  # Names that collide once trimmed are duplicates.
+  dup <- c(win_snps[-6], " rs1")
+  expect_equal(run_win(list(snp = dup, z = win_z,
+                            R = unname(win_R)))$perm_status, "window_invalid")
+  names(z) <- dup
+  expect_equal(run_win(list(snp = win_snps, z = z, R = win_R))$perm_status,
+               "window_invalid")
+})
+
+test_that("placement indexing works when N^2 exceeds the integer range", {
+  skip_if_not_installed("Matrix")
+  N <- 50000L  # sparse stand-in for a dense window of this size
+  R <- Matrix::sparseMatrix(i = c(seq_len(N), N - 1L, N),
+                            j = c(seq_len(N), N, N - 1L),
+                            x = c(rep(1, N), .5, .5))
+  z <- numeric(N); z[c(N - 1L, N)] <- c(1, 2)
+  expect_equal(.placement_stats(c(1, 1), matrix(c(N - 1L, N), 2, 1), z, R),
+               3 / sqrt(3))
+})
+
 test_that("tie counts are reported and invalid placements leave the denominator", {
   r <- run_win(win_obj)
   bs <- brute_window_stats(c(1, 1), c(1, 2), win_z, win_R)

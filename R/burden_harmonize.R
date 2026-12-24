@@ -100,6 +100,13 @@ NULL
   list(same = same, comp = comp, pal = pal, sign = sign)
 }
 
+# One coordinate source per chromosome group: model positions if it has any,
+# otherwise GWAS positions. The two may be on different builds.
+.group_positions <- function(chr, pos_model, pos_gwas) {
+  has_model <- chr %in% chr[is.finite(pos_model)]
+  ifelse(has_model, pos_model, pos_gwas)
+}
+
 .palindrome_drops <- function(policy, pal, comp, chr, pos) {
   cand <- which(pal)
   drop <- rep(FALSE, length(pal))
@@ -111,16 +118,21 @@ NULL
     cg <- cand[chr[cand] == g]
     kg <- known_all[chr[known_all] == g]
     if (!length(kg)) { unresolved <- unresolved + length(cg); next }
-    if (!anyNA(pos[c(cg, kg)])) {
-      o <- order(pos[kg]); kp <- pos[kg][o]; kf <- comp[kg][o]
-      l <- findInterval(pos[cg], kp)
+    kn <- kg[is.finite(pos[kg])]
+    placed <- is.finite(pos[cg]) & length(kn) > 0L
+    near <- cg[placed]; rest <- cg[!placed]
+    if (length(near)) {
+      kn <- kn[order(pos[kn])]; kp <- pos[kn]; kf <- comp[kn]
+      l <- findInterval(pos[near], kp)
       left <- l >= 1L & kf[pmax(l, 1L)]
       right <- l < length(kp) & kf[pmin(l + 1L, length(kp))]
-      drop[cg] <- left | right
-    } else {
+      drop[near] <- left | right
+    }
+    if (length(rest)) {
+      # No positional evidence: use the majority strand of the whole group.
       frac <- mean(comp[kg])
-      if (frac > 0.5) drop[cg] <- TRUE
-      if (frac == 0.5) unresolved <- unresolved + length(cg)
+      if (frac > 0.5) drop[rest] <- TRUE
+      if (frac == 0.5) unresolved <- unresolved + length(rest)
     }
   }
   list(drop = drop, unresolved = unresolved)
@@ -165,17 +177,10 @@ NULL
     alleles <- .norm_ld_alleles(ld_alleles)
     R <- ld
   }
-  # Subset both axes by name before densifying a sparse LD panel.
-  if (inherits(R, "Matrix") && !is.null(keep) &&
-      !is.null(rownames(R)) && !is.null(colnames(R))) {
-    dimnames(R) <- list(trimws(rownames(R)), trimws(colnames(R)))
-    if (setequal(rownames(R), colnames(R))) {
-      ir <- match(keep, rownames(R)); ir <- ir[!is.na(ir)]
-      ic <- match(keep, colnames(R)); ic <- ic[!is.na(ic)]
-      R <- R[ir, ic, drop = FALSE]
-    }
-  }
-  R <- as.matrix(R)
+  # Validate the whole panel first; densify a sparse one only after
+  # subsetting it to the requested SNPs.
+  sparse <- inherits(R, "Matrix")
+  if (!sparse) R <- as.matrix(R)
   if (nrow(R) != ncol(R)) stop("LD matrix must be square")
   rn <- rownames(R); cn <- colnames(R)
   if (is.null(rn) || is.null(cn)) {
@@ -188,14 +193,14 @@ NULL
   if (anyDuplicated(rn) || anyDuplicated(cn)) {
     stop("LD matrix has duplicated SNP names")
   }
-  dimnames(R) <- list(rn, cn)
-  if (!identical(rn, cn)) {
-    if (setequal(rn, cn)) {
-      R <- R[, rn, drop = FALSE]
-    } else {
-      stop("LD matrix rownames and colnames must name the same SNPs")
-    }
+  if (!setequal(rn, cn)) {
+    stop("LD matrix rownames and colnames must name the same SNPs")
   }
+  ids <- if (sparse && !is.null(keep)) keep[keep %in% rn] else rn
+  if (sparse || !identical(rn, cn)) {
+    R <- as.matrix(R[match(ids, rn), match(ids, cn), drop = FALSE])
+  }
+  dimnames(R) <- list(ids, ids)
   storage.mode(R) <- "double"
   if (any(!is.finite(R))) stop("LD matrix contains non-finite values")
   list(R = R, alleles = alleles)

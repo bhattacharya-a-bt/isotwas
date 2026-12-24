@@ -227,6 +227,43 @@ test_that("burdenTest_all still tests each transcript of a model", {
   expect_equal(r$Z, c(2, 3))
 })
 
+test_that("malformed sparse LD is rejected before subsetting or densifying", {
+  skip_if_not_installed("Matrix")
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 2))
+  sp <- function(rn, cn = rn) {
+    i <- seq_len(min(length(rn), length(cn)))
+    Matrix::sparseMatrix(i = i, j = i, x = 1,
+                         dims = c(length(rn), length(cn)),
+                         dimnames = list(rn, cn))
+  }
+  # Too large to densify, so each error must come from the sparse panel.
+  n <- 100000L
+  ids <- paste0("rs", seq_len(n))
+  expect_error(run_burden(mod, ss, sp(ids, ids[-n])), "square")
+  expect_error(run_burden(mod, ss, sp(c(ids, " rs7 "))), "duplicated")
+  expect_error(run_burden(mod, ss, sp(ids, c(ids[-n], "rsX"))), "same SNPs")
+  expect_error(run_burden(mod, ss, sp(c(ids, " "))), "non-empty")
+  expect_error(run_burden(mod, ss, unname(sp(ids))), "rownames and colnames")
+  expect_equal(run_burden(mod, ss, sp(ids))$Z, 4 / sqrt(2))
+})
+
+test_that("no sparse LD overlap and no prealigned survivors are untestable", {
+  skip_if_not_installed("Matrix")
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 2))
+  other <- Matrix::Matrix(bld(c("rsX", "rsY")), sparse = TRUE)
+  r <- run_burden(mod, ss, other)
+  expect_equal(r$status, "untestable")
+  expect_equal(r$n_not_in_ld, 2L)
+  gone <- bgwas(c("rsX", "rsY"), "T", "C", c(2, 2))
+  for (ld in list(bld(mod$SNP), other)) {
+    r <- run_burden(mod, gone, ld, prealigned = TRUE)
+    expect_equal(r$status, "untestable")
+    expect_equal(r$n_not_in_gwas, 2L)
+  }
+})
+
 test_that("usePos keys keep chromosome labels verbatim (chr1 panels)", {
   mod <- data.frame(Feature = "tx1", SNP = c("rs1", "rs2"),
                     Chromosome = "chr1", Position = c(100, 200),

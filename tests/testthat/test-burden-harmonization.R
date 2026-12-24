@@ -197,6 +197,58 @@ test_that("non-positive w'Rw is untestable, not NaN", {
   expect_true(is.na(r$Z))
 })
 
+test_that("nearest rule uses finite positions even when others are missing", {
+  drops <- function(pal, comp, pos) {
+    .palindrome_drops("nearest", pal, comp, rep("1", length(pal)), pos)
+  }
+  pal <- c(FALSE, TRUE, FALSE, FALSE, FALSE, FALSE)
+  pos <- c(100, 200, 300, NA, NA, NA)
+  # Aligned neighbours keep the palindrome despite a complemented majority.
+  r <- drops(pal, c(FALSE, FALSE, FALSE, TRUE, TRUE, TRUE), pos)
+  expect_false(any(r$drop)); expect_equal(r$unresolved, 0L)
+  # A complemented neighbour drops it despite an aligned majority.
+  r <- drops(pal, c(TRUE, FALSE, FALSE, FALSE, FALSE, FALSE), pos)
+  expect_equal(which(r$drop), 2L)
+  # Only the unplaced palindrome falls back to the (tied) majority.
+  r <- drops(c(FALSE, TRUE, FALSE, FALSE, FALSE, TRUE),
+             c(FALSE, FALSE, FALSE, TRUE, TRUE, FALSE), pos)
+  expect_false(any(r$drop)); expect_equal(r$unresolved, 1L)
+  # No placed neighbour: a placed palindrome uses the majority too.
+  expect_equal(which(drops(c(FALSE, TRUE), c(TRUE, FALSE), c(NA, 200))$drop),
+               2L)
+  # No unambiguous SNP on the chromosome: unresolved.
+  expect_equal(drops(TRUE, FALSE, 200)$unresolved, 1L)
+})
+
+test_that("model and GWAS positions are never mixed within a chromosome", {
+  expect_equal(.group_positions(c("1", "1", "2"), c(100, NA, NA), c(1, 2, 3)),
+               c(100, NA, 3))
+  # rsC has no model position. Its GWAS-build position would wrongly make it
+  # the neighbour of rsP, whose placed model neighbours are aligned.
+  mod <- bmod(c("rsL", "rsP", "rsR", "rsC"), rep(1, 4),
+              c("T", "A", "T", "T"), c("C", "T", "C", "C"),
+              chr = "1", pos = c(100, 200, 300, NA))
+  ss <- bgwas(mod$SNP, c("T", "A", "T", "A"), c("C", "T", "C", "G"), rep(2, 4))
+  ss$CHR <- "1"; ss$BP <- c(1100, 1200, 1300, 201)
+  r <- run_burden(mod, ss, bld(mod$SNP), chr = "CHR", pos = "BP")
+  expect_equal(r$n_palindromic_dropped, 0L)
+  # Without any model position, GWAS positions serve the whole group.
+  mod$Position <- NA_real_
+  ss$BP <- c(1100, 1200, 1300, 1201)
+  r <- run_burden(mod, ss, bld(mod$SNP), chr = "CHR", pos = "BP")
+  expect_equal(r$n_palindromic_dropped, 1L)
+})
+
+test_that("LD allele coding needs model alleles, even when prealigned", {
+  mod <- bmod("rs1", 1, "T", "C"); mod$ALT <- NULL; mod$REF <- NULL
+  ss <- bgwas("rs1", "T", "C", 2)
+  al <- data.frame(SNP = "rs1", coded = "C", other = "T")
+  expect_error(run_burden(mod, ss, bld("rs1"), prealigned = TRUE,
+                          ld_alleles = al), "LD allele coding")
+  expect_error(run_burden(mod, ss, list(R = bld("rs1"), alleles = al),
+                          prealigned = TRUE), "LD allele coding")
+})
+
 test_that("selected permutations count ties exactly; 1-SNP marks not_testable", {
   mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
   ss <- bgwas(mod$SNP, "T", "C", c(2, 0))

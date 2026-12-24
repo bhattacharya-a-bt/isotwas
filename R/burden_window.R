@@ -38,7 +38,7 @@ NULL
   zm <- matrix(z[as.vector(idx)], k, B)
   numer <- colSums(zm * w)
   quad <- numeric(B)
-  lin <- (idx - 1L) * N
+  lin <- (idx - 1) * as.numeric(N)  # double: N^2 can exceed integer range
   for (i in seq_len(k)) {
     vals <- matrix(R[as.vector(lin) + rep(idx[i, ], each = k)], k, B)
     quad <- quad + w[i] * colSums(vals * w)
@@ -98,9 +98,11 @@ NULL
   z_in <- window$z %||% window$Z
   R_in <- window$R %||% window$ld
   if (is.null(z_in) || is.null(R_in)) return(invalid)
-  z_names <- names(z_in)
+  trim_ids <- function(x) if (is.null(x)) NULL else trimws(as.character(x))
+  z_names <- trim_ids(names(z_in))
   R_mat <- tryCatch(as.matrix(R_in), error = function(e) NULL)
   if (is.null(R_mat) || !is.numeric(R_mat)) return(invalid)
+  R_rows <- trim_ids(rownames(R_mat)); R_cols <- trim_ids(colnames(R_mat))
   z_num <- tryCatch(.as_numeric(z_in),
                     error = function(e) NULL)
   if (is.null(z_num)) return(invalid)
@@ -111,14 +113,14 @@ NULL
   }
   # SNP order: explicit snp, else z names, else a named R axis.
   if (!is.null(snp_in)) {
-    snp <- as.character(snp_in)
+    snp <- trim_ids(snp_in)
     if (!valid_ids(snp)) return(invalid)
   } else if (valid_ids(z_names)) {
     snp <- z_names
-  } else if (valid_ids(rownames(R_mat))) {
-    snp <- rownames(R_mat)
-  } else if (valid_ids(colnames(R_mat))) {
-    snp <- colnames(R_mat)
+  } else if (valid_ids(R_rows)) {
+    snp <- R_rows
+  } else if (valid_ids(R_cols)) {
+    snp <- R_cols
   } else {
     return(invalid)
   }
@@ -136,9 +138,9 @@ NULL
     idx <- match(snp, dn)
     if (rows) M[idx, , drop = FALSE] else M[, idx, drop = FALSE]
   }
-  R_mat <- reorder_axis(R_mat, rownames(R_mat), TRUE)
+  R_mat <- reorder_axis(R_mat, R_rows, TRUE)
   if (is.null(R_mat)) return(invalid)
-  R_mat <- reorder_axis(R_mat, colnames(R_mat), FALSE)
+  R_mat <- reorder_axis(R_mat, R_cols, FALSE)
   if (is.null(R_mat)) return(invalid)
   dimnames(R_mat) <- list(snp, snp)
   if (any(!is.finite(z_num)) || any(!is.finite(R_mat)) ||
@@ -161,7 +163,7 @@ NULL
     coded <- al$coded[m]; other_w <- al$other[m]
   } else if (has_coded) {
     take_vec <- function(v) {
-      nm <- names(v)
+      nm <- trim_ids(names(v))
       v <- toupper(trimws(as.character(v)))
       if (length(v) != N) return(NULL)
       if (!is.null(nm)) {

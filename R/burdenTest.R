@@ -287,12 +287,11 @@ burdenTest <- function(mod,
   counts$n_not_in_gwas <- sum(is.na(j))
   d <- cbind(mw[!is.na(j), , drop = FALSE],
              gw_m <- gw[j[!is.na(j)], , drop = FALSE])
-  # gw_m carries key/Z/A1/A2/SE/chr/pos; drop its duplicate key/chr/pos after
-  # filling the model's missing coordinates from the GWAS row.
-  pos_m <- ifelse(is.na(d$pos), gw_m$pos, d$pos)
+  # Keep model and GWAS positions apart: they may be on different builds.
   chr_m <- ifelse(is.na(d$chr), gw_m$chr, d$chr)
   d <- data.frame(key = d$key, Weight = d$Weight, counted = d$counted,
-                  other_m = d$other_m, chr = chr_m, pos = pos_m,
+                  other_m = d$other_m, chr = chr_m,
+                  pos = d$pos, pos_gwas = gw_m$pos,
                   Z = gw_m$Z, A1 = gw_m$A1, A2 = gw_m$A2, SE = gw_m$SE,
                   stringsAsFactors = FALSE)
   rm(gw_m)
@@ -309,7 +308,7 @@ burdenTest <- function(mod,
   counts$n_invalid_z <- sum(!ok); d <- d[ok, , drop = FALSE]
 
   if (prealigned) {
-    d$sign <- 1
+    d$sign <- rep(1, nrow(d))
     counts$n_aligned <- nrow(d)
   } else {
     harm <- .harmonize_pairs(d$counted, d$other_m, d$A1, d$A2)
@@ -317,8 +316,9 @@ burdenTest <- function(mod,
     counts$n_allele_incompatible <- sum(!compat)
     d <- d[compat, , drop = FALSE]
     harm <- lapply(harm, function(x) x[compat])
-    dp <- .palindrome_drops(palindromic, harm$pal, harm$comp,
-                            .norm_chr(d$chr), d$pos)
+    chr_g <- .norm_chr(d$chr)
+    dp <- .palindrome_drops(palindromic, harm$pal, harm$comp, chr_g,
+                            .group_positions(chr_g, d$pos, d$pos_gwas))
     counts$n_palindromic_dropped <- sum(dp$drop)
     counts$n_palindromic_unresolved <- dp$unresolved
     d <- d[!dp$drop, , drop = FALSE]
@@ -331,10 +331,15 @@ burdenTest <- function(mod,
   }
 
   ld_obj <- .ld_extract(ld, ld_alleles, keep = d$key)
+  if (!is.null(ld_obj$alleles) && !has_mod_alleles) {
+    stop("LD allele coding was supplied but the model lacks allele columns '",
+         a1_mod, "'/'", a2_mod, "'; supply them, or pass LD already in model ",
+         "coding without an allele map")
+  }
   in_ld <- d$key %in% rownames(ld_obj$R)
   counts$n_not_in_ld <- sum(!in_ld); d <- d[in_ld, , drop = FALSE]
   sign_ld <- rep(1, nrow(d))
-  if (has_mod_alleles && nrow(d) > 0 && !is.null(ld_obj$alleles)) {
+  if (nrow(d) > 0 && !is.null(ld_obj$alleles)) {
     la <- ld_obj$alleles[match(d$key, ld_obj$alleles$SNP), , drop = FALSE]
     sgn <- .allele_sign_to_counted(la$coded, la$other, d$counted, d$other_m)
     bad <- is.na(la$SNP) | is.na(sgn)
