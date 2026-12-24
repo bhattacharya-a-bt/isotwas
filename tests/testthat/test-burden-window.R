@@ -34,6 +34,13 @@ brute_window_p <- function(w, obs, z, R) {
   mean(abs(tp) >= abs(t_ref) * (1 - 1e-10))
 }
 
+test_that("exact enumeration includes the placement limit", {
+  expect_true(.exact_feasible(10000L, 1L, 10000L))
+  expect_true(.exact_feasible(7L, 3L, 210L))
+  expect_false(.exact_feasible(7L, 3L, 209L))
+  expect_false(.exact_feasible(1000L, 3L, 1e9))
+})
+
 test_that("window permutation places a 2-SNP model on a 6-SNP window exactly", {
   ld <- win_R[c("rs1", "rs2"), c("rs1", "rs2")]
   r <- burdenTest(win_mod, ld, "G", win_ss, a1 = "A1", a2 = "A2", Z = "Z",

@@ -20,15 +20,15 @@ NULL
   do.call(cbind, blocks)
 }
 
-.log_placements <- function(N, k) {
-  if (k < 0L || k > N) return(Inf)
-  lgamma(N + 1) - lgamma(N - k + 1)
-}
-
-# Limit the index matrix as well as the number of placements.
+# Stop at the memory cap. Integer-valued products avoid log rounding at equality.
 .exact_feasible <- function(N, k, perm_exact_max) {
-  lp <- .log_placements(N, k)
-  is.finite(lp) && lp <= log(perm_exact_max) && k * exp(lp) <= 1e7
+  if (k < 1L || k > N) return(FALSE)
+  count <- 1
+  for (i in seq_len(k)) {
+    count <- count * (N - i + 1)
+    if (count > perm_exact_max || k * count > 1e7) return(FALSE)
+  }
+  TRUE
 }
 
 # Burden t for the placements in idx (k x B): numerator w'z[idx], variance
