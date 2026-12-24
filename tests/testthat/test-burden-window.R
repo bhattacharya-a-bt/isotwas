@@ -34,6 +34,104 @@ brute_window_p <- function(w, obs, z, R) {
   mean(abs(tp) >= abs(t_ref) * (1 - 1e-10))
 }
 
+test_that("the full window is the default null in both functions", {
+  tx <- create_transcript_model("tx1", win_mod[c("SNP", "Weight", "ALT", "REF")],
+                                .5, .01, c(1, 1))
+  model <- create_isotwas_model("test", list(tx1 = tx), n_samples = 2,
+                                n_snps = 2)
+  for (f in list(burdenTest, burdenTest_all)) {
+    expect_equal(eval(formals(f)$perm_method), c("window", "selected"))
+    m <- if (identical(f, burdenTest)) win_mod else model
+    run <- function(..., alpha = 1) f(m, win_R[1:2, 1:2], "G", win_ss,
+                                      a1 = "A1", a2 = "A2", Z = "Z",
+                                      alpha = alpha, ...)
+    r <- run(window = win_obj)
+    expect_equal(r$perm_method, "window")
+    expect_equal(r$perm_status, "window_exact")
+    expect_equal(r$permute.P, brute_window_p(c(1, 1), 1:2, win_z, win_R))
+    expect_equal(r, run(window = win_obj, perm_method = "window"))
+    # No window, or an unusable one: NA with a status, never "selected".
+    bad <- win_obj; bad$z <- bad$z[-1]
+    failed <- list(window_unavailable = run(), window_invalid = run(window = bad))
+    for (status in names(failed)) {
+      r <- failed[[status]]
+      expect_equal(r$status, "ok"); expect_false(is.na(r$Z))
+      expect_equal(r$perm_method, "window")
+      expect_equal(r$perm_status, status)
+      expect_true(is.na(r$permute.P)); expect_true(is.na(r$perm_B))
+    }
+    # The alpha gate comes first, whether or not a window was given.
+    for (r in list(run(alpha = 0), run(alpha = 0, window = win_obj))) {
+      expect_equal(r$perm_status, "not_run"); expect_true(is.na(r$permute.P))
+    }
+    r <- run(perm_method = "selected")
+    expect_equal(r$perm_method, "selected"); expect_equal(r$perm_status, "exact")
+  }
+  expect_equal(.burden_row("G", "tx", "error", "")$perm_method, "window")
+})
+
+test_that("gathered and product placements both match direct evaluation", {
+  skip_if_not_installed("Matrix")
+  N <- 12L
+  s <- rep(c(1, -1, 1), length.out = N)
+  R <- .6^abs(outer(1:N, 1:N, "-")) * outer(s, s)  # signed LD
+  z <- sin(1:N) * 3
+  direct <- function(w, idx, R) apply(idx, 2, function(i) {
+    q <- sum(w * (R[i, i, drop = FALSE] %*% w))
+    if (is.finite(q) && q > 0) sum(w * z[i]) / sqrt(q) else NA_real_
+  })
+  # Impossible LD with the first SNP makes some placements invalid.
+  Ri <- R; Ri[1, -1] <- Ri[-1, 1] <- 3
+  for (k in c(1L, 2L, 5L, N)) {
+    w <- (-1)^(1:k) * (1:k) / k
+    idx <- .with_perm_seed(k, matrix(replicate(40, sample.int(N, k)), k))
+    for (M in list(R, Ri)) {
+      want <- direct(w, idx, M)
+      if (k == 5L) expect_equal(anyNA(want), identical(M, Ri))
+      for (form in list(M, Matrix::Matrix(M, sparse = TRUE))) {
+        for (dense in c(TRUE, FALSE)) {
+          got <- .placement_stats(w, idx, z, form, dense = dense)
+          expect_equal(got, want, tolerance = 1e-12)
+          expect_equal(.perm_count_stats(got, want[!is.na(want)][1]),
+                       .perm_count_stats(want, want[!is.na(want)][1]))
+        }
+        # One placement per batch, uneven batches and a single batch.
+        whole <- .placement_products(w, idx, z, form)
+        for (cells in c(1, 7 * N, 40 * N)) {
+          expect_equal(.placement_products(w, idx, z, form, cells), whole)
+        }
+      }
+    }
+  }
+})
+
+test_that("placement strategy follows model density and keeps seeded draws", {
+  used <- character(0)
+  gather <- .placement_gather; products <- .placement_products
+  local_mocked_bindings(
+    .placement_gather = function(...) {
+      used <<- c(used, "gather"); gather(...)
+    },
+    .placement_products = function(...) {
+      used <<- c(used, "products"); products(...)
+    })
+  N <- 40L; z <- cos(1:N) * 2; R <- .5^abs(outer(1:N, 1:N, "-"))
+  for (k in c(9L, 10L, N)) {
+    used <- character(0)
+    w <- seq_len(k) / k
+    count <- function(seed) .random_perm_count(w, z, R, N, k, 60L, 1, seed)
+    a <- count(5)
+    expect_equal(unique(used), if (k < 10L) "gather" else "products")
+    expect_equal(count(5), a)
+    idx <- .with_perm_seed(5, vapply(1:60, function(i) sample.int(N, k),
+                                     integer(k)))
+    for (f in list(gather, products)) {
+      s <- f(w, idx, z, R)
+      expect_equal(.perm_count_stats(s$numer / sqrt(s$quad), 1), a)
+    }
+  }
+})
+
 test_that("exact enumeration includes the placement limit", {
   expect_true(.exact_feasible(10000L, 1L, 10000L))
   expect_true(.exact_feasible(7L, 3L, 210L))
@@ -115,8 +213,8 @@ test_that("signed placements depend on the chosen coding, even for an unused SNP
   m <- bmod(ids, 1:3, "A", "C")
   alt <- m
   alt$ALT[3] <- "C"; alt$REF[3] <- "A"; alt$Weight[3] <- -3
-  selected <- run_burden(m, ss, ld)
-  recoded <- run_burden(alt, ss, ld)
+  selected <- run_burden(m, ss, ld, perm_method = "selected")
+  recoded <- run_burden(alt, ss, ld, perm_method = "selected")
   expect_equal(selected$Z, recoded$Z)
   expect_equal(c(selected$permute.P, recoded$permute.P), c(3, 1) / 6)
 

@@ -362,13 +362,13 @@ test_that("NULL model allele columns behave like missing ones", {
 test_that("selected permutations count ties exactly; 1-SNP marks not_testable", {
   mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
   ss <- bgwas(mod$SNP, "T", "C", c(2, 0))
-  r <- run_burden(mod, ss, bld(mod$SNP))
+  r <- run_burden(mod, ss, bld(mod$SNP), perm_method = "selected")
   expect_equal(r$perm_status, "exact"); expect_equal(r$perm_B, 2L)
   expect_equal(r$permute.P, 1)  # both permutations tie the observed statistic
   expect_equal(r$perm_n_ge, 2L); expect_equal(r$perm_n_tie, 2L)
   expect_equal(r$perm_n_invalid, 0L)
   one <- run_burden(bmod("rs1", 1, "T", "C"), bgwas("rs1", "T", "C", 5),
-                    bld("rs1"))
+                    bld("rs1"), perm_method = "selected")
   expect_true(is.na(one$permute.P))
   expect_equal(one$perm_status, "not_testable")
 })

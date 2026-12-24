@@ -8,15 +8,20 @@
   opposite strands and reorients LD when supplied with a coding map.
   Provide GWAS and model alleles or explicitly confirm `prealigned = TRUE`.
   The default palindrome rule uses nearby strand matches.
-* **Permutation tests:** `perm_method = "window"` places weights across
-  `window = list(snp, z, R)` and recomputes LD variance for each placement.
-  The default remains `"selected"`. Fix the counted allele for every SNP
+* **Permutation default:** `burdenTest()` and `burdenTest_all()` now
+  place weights across the full cis training window and recompute LD
+  variance for each placement. Supply `window = list(snp, z, R)`.
+  Without a window, the association is still tested and `permute.P`
+  is `NA`. Use `perm_method = "selected"` for the previous SNP set.
+  Fix the counted allele for every SNP
   before testing: selected permutations use model coding and window
   permutations use training-window coding. Recoding individual SNPs can
   change the permutation P-value even when the burden Z is unchanged.
   Both tests count ties in the tail,
   exclude invalid variances and support seeded Monte Carlo sampling.
   An inconsistent window leaves `permute.P` missing; check `perm_status`.
+* Dense weight placements use batched matrix products. Batch tests reuse
+  GWAS, LD and window preparation across transcripts.
 * **Input and output checks:** conflicting duplicate keys and mixed-feature
   tables raise errors. Numeric factors use their labels. Explicit Z scores
   take precedence over beta and SE. Results include filtering counts,

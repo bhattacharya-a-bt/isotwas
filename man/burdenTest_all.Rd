@@ -25,7 +25,7 @@ burdenTest_all(
   a1_mod = "ALT",
   a2_mod = "REF",
   featureName = "Feature",
-  perm_method = c("selected", "window"),
+  perm_method = c("window", "selected"),
   perm_seed = NULL,
   window = NULL,
   ld_alleles = NULL,
@@ -70,12 +70,12 @@ and identical chromosome labels across inputs.}
 
 \item{featureName}{Model column identifying the transcript.}
 
-\item{perm_method}{Shuffle weights among retained SNPs (\code{"selected"},
-default) or across the full training window (\code{"window"}).}
+\item{perm_method}{Place weights across the training window
+(\code{"window"}, default) or only on model SNPs (\code{"selected"}).}
 
 \item{perm_seed}{Optional integer seed for reproducible Monte Carlo draws.}
 
-\item{window}{For window tests, \code{list(snp, z, R)} with all training
+\item{window}{\code{list(snp, z, R)} with all eligible training-window
 SNP IDs, Z scores and LD in training-panel coding.}
 
 \item{ld_alleles}{Optional data frame with SNP, coded and other columns
@@ -95,8 +95,9 @@ One row per transcript. Check \code{status} and \code{reason}
   for errors or untestable transcripts.
 }
 \description{
-Run \code{\link{burdenTest}} for each transcript with the same GWAS
-and LD inputs. See that function for allele and window requirements.
+Run \code{\link{burdenTest}} for each transcript. The default
+permutation test uses a shared cis training \code{window}. Supply it
+to obtain permutation P-values, or request \code{perm_method = "selected"}.
 }
 \details{
 For models from \code{\link{compute_isotwas}}, match each

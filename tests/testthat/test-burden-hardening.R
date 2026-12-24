@@ -121,7 +121,7 @@ test_that("oversized exact requests fall back to Monte Carlo, visibly", {
   ss <- bgwas(snps, "T", "C", rep(5, 10))
   r <- burdenTest(mod, bld(snps), "G", ss, a1 = "A1", a2 = "A2", Z = "Z",
                   alpha = 1, nperms = 50, perm_exact_max = 1e9,
-                  perm_seed = 1)
+                  perm_seed = 1, perm_method = "selected")
   expect_equal(r$perm_status, "random")
   expect_equal(r$perm_B, 50L)
 })
@@ -299,10 +299,82 @@ test_that("burdenTest_all keeps going past failing and empty transcripts", {
     expect_match(r$reason[3], "no non-zero weights")
     expect_equal(r$perm_method, rep(method, 4))
   }
-  check(run(), "selected")
+  check(run(), "window")
   check(run(perm_method = "selected"), "selected")
   check(run(perm_method = "window"), "window")
   expect_error(run(perm_method = "other"), "should be one of")
+})
+
+test_that("burdenTest_all prepares LD and GWAS once, matching single tests", {
+  mk <- function(id, snp, w = 1, pos = 100 * seq_along(snp), r2 = .5) {
+    create_transcript_model(id, data.frame(
+      SNP = snp, Weight = w, ALT = ifelse(snp == "rs2", "A", "T"),
+      REF = ifelse(snp == "rs2", "T", "C"), Chromosome = "1", Position = pos,
+      stringsAsFactors = FALSE), r2, .01, c(1, 1))
+  }
+  # rs1 is complemented and rs4 duplicated with conflicting Z. Transcripts
+  # differ in palindrome evidence, positions and which duplicates they see.
+  tx <- list(txA = mk("txA", c("rs1", "rs2", "rs3")),
+             txB = mk("txB", c("rs2", "rs3"), c(1, -2)),
+             txC = mk("txC", c("rs1", "rs2", "rs3"), 1:3, NA_real_),
+             txDup = mk("txDup", c("rs3", "rs4")),
+             txGone = mk("txGone", "rs9"),
+             txLow = mk("txLow", "rs1", r2 = 0),
+             txD = mk("txD", c("rs3", "rs5")))
+  model <- create_isotwas_model("test", tx, n_samples = 2, n_snps = 6)
+  ss <- data.frame(SNP = c("rs1", "rs2", "rs3", "rs4", "rs4", NA, "rs5"),
+                   CHR = "1", BP = c(1:4, 4, 9, 5),
+                   A1 = c("A", "A", "T", "T", "T", "T", "C"),
+                   A2 = c("G", "T", "C", "C", "C", "C", "T"),
+                   Z = c(2, 1, 3, 1, 2, 9, 2), stringsAsFactors = FALSE)
+  ids <- paste0("rs", 1:5)
+  ld <- bld(ids, .4^abs(outer(1:5, 1:5, "-")))
+  calls <- c(ld = 0L, gwas = 0L)
+  extract <- .ld_extract; table_of <- .gwas_table
+  local_mocked_bindings(
+    .ld_extract = function(...) {
+      calls[["ld"]] <<- calls[["ld"]] + 1L; extract(...)
+    },
+    .gwas_table = function(...) {
+      calls[["gwas"]] <<- calls[["gwas"]] + 1L; table_of(...)
+    })
+  run <- function(f, m, ld_in = ld, ss_in = ss, z = "Z", ...) f(
+    m, ld_in, "G", ss_in, chr = "CHR", pos = "BP", a1 = "A1", a2 = "A2",
+    Z = z, alpha = 1, perm_method = "selected", ...)
+  all_tx <- run(burdenTest_all, model)
+  expect_equal(calls, c(ld = 1L, gwas = 1L))
+  expect_equal(all_tx$status, c("ok", "ok", "ok", "error", "untestable",
+                                "untestable", "ok"))
+  # txC has no model positions, so GWAS positions place its palindrome.
+  expect_equal(all_tx$n_palindromic_dropped, c(1L, 0L, 1L, 0L, 0L, 0L, 0L))
+  ok <- names(tx) != "txDup"
+  one <- lapply(unname(tx[ok]), function(m) run(burdenTest, m))
+  expect_equal(all_tx[ok, ], do.call(rbind, one), ignore_attr = "row.names")
+  expect_error(run(burdenTest, tx$txDup), all_tx$reason[4], fixed = TRUE)
+
+  # Shared failures reach each transcript that needs the input, without
+  # repeating the work or warning.
+  calls[] <- 0L
+  expect_no_warning(r <- run(burdenTest_all, model, ld_in = unname(ld)))
+  expect_equal(r$status, c("error", "error", "error", "error", "error",
+                           "untestable", "error"))
+  expect_match(r$reason[c(1:3, 5, 7)], "rownames and colnames")
+  expect_match(r$reason[4], "conflicting duplicate")
+  expect_equal(calls, c(ld = 1L, gwas = 1L))
+  calls[] <- 0L
+  expect_no_warning(r <- run(burdenTest_all, model, z = "nope"))
+  expect_match(r$reason, "no Z column")
+  expect_equal(calls, c(ld = 0L, gwas = 1L))
+
+  # Neither input is prepared if no transcript gets that far.
+  calls[] <- 0L
+  none <- lapply(tx, function(m) {
+    m$weights <- m$weights[0, , drop = FALSE]; m
+  })
+  r <- run(burdenTest_all, create_isotwas_model("test", none, 2, 6),
+           ld_in = stop("LD was read"))
+  expect_equal(r$status, rep("untestable", length(tx)))
+  expect_equal(calls, c(ld = 0L, gwas = 0L))
 })
 
 test_that("GWAS duplicates are checked only for SNPs in the model", {

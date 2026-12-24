@@ -2,7 +2,9 @@
 #'
 #' Combine model weights, GWAS Z scores and linkage disequilibrium (LD).
 #' Supply both allele pairs and either \code{Z} or \code{beta} and \code{se}.
-#' For permutations, fix the counted allele for each SNP before testing.
+#' By default, permutations require a full cis training \code{window}.
+#' Without one, the association remains available but the permutation
+#' P-value is missing. Use \code{perm_method = "selected"} for model SNPs only.
 #' Use \code{\link{burdenTest_all}} to test every transcript.
 #'
 #' @param mod One transcript model, a legacy table with SNP and Weight,
@@ -24,10 +26,10 @@
 #' @param nperms Number of Monte Carlo draws.
 #' @param usePos Match by chromosome and position. Requires a common build
 #'   and identical chromosome labels across inputs.
-#' @param perm_method Shuffle weights among retained SNPs (\code{"selected"},
-#'   default) or across the full training window (\code{"window"}).
+#' @param perm_method Place weights across the training window
+#'   (\code{"window"}, default) or only on model SNPs (\code{"selected"}).
 #' @param perm_seed Optional integer seed for reproducible Monte Carlo draws.
-#' @param window For window tests, \code{list(snp, z, R)} with all training
+#' @param window \code{list(snp, z, R)} with all eligible training-window
 #'   SNP IDs, Z scores and LD in training-panel coding.
 #' @param ld_alleles Optional data frame with SNP, coded and other columns
 #'   describing the alleles of a bare LD matrix.
@@ -82,7 +84,10 @@
 #' P-value even when the observed Z is unchanged: a moved weight keeps
 #' its sign at its destination.
 #'
-#' \strong{Window inputs.} Use the same coded allele for Z and LD at
+#' \strong{Window inputs.} Define eligible SNPs before testing, using
+#' the training window, GWAS coverage and LD panel. The function can
+#' check overlap but cannot detect omitted non-model SNPs.
+#' Use the same coded allele for Z and LD at
 #' each SNP. Supply \code{coded} and \code{other} vectors or an
 #' \code{alleles} table to translate weights to that coding. Otherwise
 #' use model coding at overlapping SNPs. Named vectors and matrix axes
@@ -126,33 +131,36 @@ burdenTest <- function(mod,
                        alpha = 2.5e-6,
                        nperms = 1e3,
                        usePos = FALSE,
-                       perm_method = c("selected", "window"),
+                       perm_method = c("window", "selected"),
                        perm_seed = NULL,
                        window = NULL,
                        ld_alleles = NULL,
                        palindromic = c("nearest", "keep", "drop"),
                        prealigned = FALSE,
                        perm_exact_max = 10000L){
-  .burden_test_one(mod = mod, ld = ld, gene = gene, sumStats = sumStats,
-                   chr = chr, pos = pos, a1 = a1, a2 = a2, a1_mod = a1_mod,
-                   a2_mod = a2_mod, snpName = snpName, Z = Z, beta = beta,
+  .burden_test_one(mod = mod, ld_obj = .ld_extract(ld, ld_alleles),
+                   gw = .gwas_table(sumStats, chr, pos, a1, a2, snpName, Z,
+                                    beta, se, usePos),
+                   win = .window_normalize(window), gene = gene,
+                   sumStats = sumStats, chr = chr, pos = pos, a1 = a1, a2 = a2,
+                   a1_mod = a1_mod, a2_mod = a2_mod, Z = Z, beta = beta,
                    se = se, featureName = featureName, R2cutoff = R2cutoff,
                    alpha = alpha, nperms = nperms, usePos = usePos,
                    perm_method = perm_method, perm_seed = perm_seed,
-                   win = .window_normalize(window), ld_alleles = ld_alleles,
                    palindromic = palindromic, prealigned = prealigned,
                    perm_exact_max = perm_exact_max)
 }
 
-# Body of burdenTest(). win replaces window with its .window_normalize()
-# result, a promise that burdenTest_all() shares across transcripts.
-.burden_test_one <- function(mod, ld, gene, sumStats, chr, pos, a1, a2,
-                             a1_mod, a2_mod, snpName, Z, beta, se,
+# Body of burdenTest(). ld_obj, gw and win are the .ld_extract(),
+# .gwas_table() and .window_normalize() results: promises that
+# burdenTest_all() shares, evaluated when a transcript first needs them.
+.burden_test_one <- function(mod, ld_obj, gw, win, gene, sumStats, chr, pos,
+                             a1, a2, a1_mod, a2_mod, Z, beta, se,
                              featureName, R2cutoff, alpha, nperms, usePos,
-                             perm_method, perm_seed, win, ld_alleles,
+                             perm_method, perm_seed,
                              palindromic, prealigned, perm_exact_max) {
 
-  perm_method <- match.arg(perm_method, c("selected", "window"))
+  perm_method <- match.arg(perm_method, c("window", "selected"))
   palindromic <- match.arg(palindromic, c("nearest", "keep", "drop"))
   if (!is.null(perm_seed)) {
     if (length(perm_seed) != 1L || !is.numeric(perm_seed) ||
@@ -205,13 +213,10 @@ burdenTest <- function(mod,
     }
   }
 
-  has_mod_alleles <- !is.null(a1_mod) && !is.null(a2_mod) &&
-    a1_mod %in% colnames(mod) && a2_mod %in% colnames(mod)
+  has_mod_alleles <- .has_cols(mod, a1_mod, a2_mod)
   mod_allele_cols <- paste0("'", a1_mod %||% "a1_mod", "'/'",
                             a2_mod %||% "a2_mod", "'")
-  has_gwas_alleles <- !is.null(a1) && !is.null(a2) &&
-    a1 %in% colnames(sumStats) && a2 %in% colnames(sumStats)
-  if (!prealigned && !(has_mod_alleles && has_gwas_alleles)) {
+  if (!prealigned && !(has_mod_alleles && .has_cols(sumStats, a1, a2))) {
     stop("missing allele metadata: burdenTest needs the model's counted/other ",
          "alleles (columns ", mod_allele_cols, ") and the GWAS ",
          "effect/other alleles (columns '", if (is.null(a1)) "a1" else a1,
@@ -220,44 +225,7 @@ burdenTest <- function(mod,
          "already count the model's allele")
   }
 
-  if (!usePos && !(snpName %in% colnames(sumStats))) {
-    stop("sumStats has no SNP id column '", snpName, "'")
-  }
-  if (usePos && (is.null(chr) || !(chr %in% colnames(sumStats)) ||
-                 is.null(pos) || !(pos %in% colnames(sumStats)))) {
-    stop("sumStats: usePos = TRUE needs chromosome and position columns ",
-         "(pass chr=/pos= naming them)")
-  }
-  # Read by name to avoid collisions with an existing Z column.
-  gw_snp <- if (snpName %in% colnames(sumStats))
-    trimws(as.character(sumStats[[snpName]]))
-  else rep(NA_character_, nrow(sumStats))
-  gw_chr <- if (!is.null(chr) && chr %in% colnames(sumStats))
-    as.character(sumStats[[chr]]) else rep(NA_character_, nrow(sumStats))
-  gw_pos <- if (!is.null(pos) && pos %in% colnames(sumStats))
-    .as_numeric(sumStats[[pos]])
-  else rep(NA_real_, nrow(sumStats))
-  gw_a1 <- if (has_gwas_alleles)
-    toupper(trimws(as.character(sumStats[[a1]])))
-  else rep(NA_character_, nrow(sumStats))
-  gw_a2 <- if (has_gwas_alleles)
-    toupper(trimws(as.character(sumStats[[a2]])))
-  else rep(NA_character_, nrow(sumStats))
-  # Only beta-based scores require valid standard errors.
-  se_gate <- FALSE
-  if (!is.null(Z)) {
-    if (!(Z %in% colnames(sumStats))) stop("sumStats has no Z column '", Z, "'")
-    gw_z <- .as_numeric(sumStats[[Z]])
-    gw_se <- rep(NA_real_, nrow(sumStats))
-  } else {
-    if (!(beta %in% colnames(sumStats)) || !(se %in% colnames(sumStats))) {
-      stop("sumStats needs beta and SE columns '", beta, "'/'", se, "'")
-    }
-    gw_se <- .as_numeric(sumStats[[se]])
-    gw_z <- .as_numeric(sumStats[[beta]]) /
-      ifelse(is.finite(gw_se) & gw_se > 0, gw_se, NA_real_)
-    se_gate <- TRUE
-  }
+  gw <- .prepared(gw)
 
   mod_chr_col <- .first_col(mod, c("Chromosome", chr, "Chr", "CHR", "chr"))
   mod_pos_col <- .first_col(mod, c("Position", pos, "BP", "Pos", "pos"))
@@ -288,7 +256,6 @@ burdenTest <- function(mod,
   if (anyNA(mod_key) || any(!nzchar(mod_key))) {
     stop("model contains missing or empty SNP keys")
   }
-  gw_key <- .burden_keys(gw_chr, gw_pos, gw_snp, usePos, "sumStats")
 
   mw <- data.frame(key = mod_key,
                    Weight = .as_numeric(mod$Weight),
@@ -304,14 +271,8 @@ burdenTest <- function(mod,
   mw <- .dedup_keyed(mw, c("Weight", "counted", "other_m", "chr", "pos"),
                      "model")
 
-  gw <- data.frame(key = gw_key, Z = gw_z, A1 = gw_a1, A2 = gw_a2, SE = gw_se,
-                   chr = gw_chr, pos = gw_pos,
-                   stringsAsFactors = FALSE)
-  # Check duplicates only for usable keys in the model.
-  gw_ok <- if (usePos)
-    !is.na(gw$chr) & nzchar(trimws(gw$chr)) & is.finite(gw$pos)
-  else !is.na(gw$key) & nzchar(gw$key)
-  gw <- gw[gw_ok & gw$key %in% mw$key, , drop = FALSE]
+  # Check duplicates only for keys in the model.
+  gw <- gw[which(gw$key %in% mw$key), , drop = FALSE]
   gw <- .dedup_keyed(gw, c("Z", "A1", "A2", "SE", "chr", "pos"), "sumStats")
 
   n_input <- nrow(mw)
@@ -352,7 +313,8 @@ burdenTest <- function(mod,
   ok <- is.finite(d$Weight)
   counts$n_invalid_weight <- sum(!ok); d <- d[ok, , drop = FALSE]
 
-  ok <- is.finite(d$Z) & (!se_gate | (is.finite(d$SE) & d$SE > 0))
+  # Only beta-based scores require valid standard errors.
+  ok <- is.finite(d$Z) & (!is.null(Z) | (is.finite(d$SE) & d$SE > 0))
   counts$n_invalid_z <- sum(!ok); d <- d[ok, , drop = FALSE]
 
   if (prealigned) {
@@ -381,7 +343,7 @@ burdenTest <- function(mod,
     counts$n_complemented_swapped <- sum(harm$comp & harm$sign < 0)
   }
 
-  ld_obj <- .ld_extract(ld, ld_alleles)
+  ld_obj <- .prepared(ld_obj)
   if (!is.null(ld_obj$alleles) && !has_mod_alleles) {
     stop("LD allele coding was supplied but the model lacks allele columns ",
          mod_allele_cols, "; supply them, or pass LD already in model ",
@@ -494,8 +456,9 @@ burdenTest <- function(mod,
 
 #' Test all transcripts for association with a trait
 #'
-#' Run \code{\link{burdenTest}} for each transcript with the same GWAS
-#' and LD inputs. See that function for allele and window requirements.
+#' Run \code{\link{burdenTest}} for each transcript. The default
+#' permutation test uses a shared cis training \code{window}. Supply it
+#' to obtain permutation P-values, or request \code{perm_method = "selected"}.
 #'
 #' @param model An isotwas_model or isotwas_result object.
 #' @param verbose Print progress for each transcript.
@@ -530,7 +493,7 @@ burdenTest_all <- function(model,
                            a1_mod = 'ALT',
                            a2_mod = 'REF',
                            featureName = 'Feature',
-                           perm_method = c("selected", "window"),
+                           perm_method = c("window", "selected"),
                            perm_seed = NULL,
                            window = NULL,
                            ld_alleles = NULL,
@@ -547,7 +510,13 @@ burdenTest_all <- function(model,
     stop('model must be an isotwas_model or isotwas_result object')
   }
 
-  # Normalized at most once, when a transcript first needs the window.
+  # Each is prepared at most once, when a transcript first needs it. Errors are
+  # kept as values, so every transcript that needs the input reports them.
+  delayedAssign("ld_obj", tryCatch(.ld_extract(ld, ld_alleles),
+                                   error = identity))
+  delayedAssign("gw", tryCatch(
+    .gwas_table(sumStats, chr, pos, a1, a2, snpName, Z, beta, se, usePos),
+    error = identity))
   delayedAssign("win", .window_normalize(window))
   tx_names <- names(transcripts)
   results_list <- list()
@@ -556,14 +525,14 @@ burdenTest_all <- function(model,
     if (verbose) cat(sprintf("Testing %s (%d/%d)\n", tx_name, i, length(tx_names)))
     result <- tryCatch({
       .burden_test_one(
-        mod = transcripts[[tx_name]], ld = ld, gene = gene,
-        sumStats = sumStats, chr = chr, pos = pos, a1 = a1, a2 = a2,
-        a1_mod = a1_mod, a2_mod = a2_mod, snpName = snpName, Z = Z,
-        beta = beta, se = se, featureName = featureName, R2cutoff = R2cutoff,
+        mod = transcripts[[tx_name]], ld_obj = ld_obj, gw = gw, win = win,
+        gene = gene, sumStats = sumStats, chr = chr, pos = pos, a1 = a1,
+        a2 = a2, a1_mod = a1_mod, a2_mod = a2_mod, Z = Z, beta = beta,
+        se = se, featureName = featureName, R2cutoff = R2cutoff,
         alpha = alpha, nperms = nperms, usePos = usePos,
-        perm_method = perm_method, perm_seed = perm_seed, win = win,
-        ld_alleles = ld_alleles, palindromic = palindromic,
-        prealigned = prealigned, perm_exact_max = perm_exact_max)
+        perm_method = perm_method, perm_seed = perm_seed,
+        palindromic = palindromic, prealigned = prealigned,
+        perm_exact_max = perm_exact_max)
     }, error = function(e) {
       .burden_row(gene = gene, feature = tx_name, status = "error",
                   reason = e$message, perm_method = perm_method)

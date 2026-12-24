@@ -24,7 +24,7 @@ burdenTest(
   alpha = 2.5e-06,
   nperms = 1000,
   usePos = FALSE,
-  perm_method = c("selected", "window"),
+  perm_method = c("window", "selected"),
   perm_seed = NULL,
   window = NULL,
   ld_alleles = NULL,
@@ -68,12 +68,12 @@ above this threshold.}
 \item{usePos}{Match by chromosome and position. Requires a common build
 and identical chromosome labels across inputs.}
 
-\item{perm_method}{Shuffle weights among retained SNPs (\code{"selected"},
-default) or across the full training window (\code{"window"}).}
+\item{perm_method}{Place weights across the training window
+(\code{"window"}, default) or only on model SNPs (\code{"selected"}).}
 
 \item{perm_seed}{Optional integer seed for reproducible Monte Carlo draws.}
 
-\item{window}{For window tests, \code{list(snp, z, R)} with all training
+\item{window}{\code{list(snp, z, R)} with all eligible training-window
 SNP IDs, Z scores and LD in training-panel coding.}
 
 \item{ld_alleles}{Optional data frame with SNP, coded and other columns
@@ -98,7 +98,9 @@ One row with Gene, Feature, Z, P, permute.P, topSNP, topSNP.P,
 \description{
 Combine model weights, GWAS Z scores and linkage disequilibrium (LD).
 Supply both allele pairs and either \code{Z} or \code{beta} and \code{se}.
-For permutations, fix the counted allele for each SNP before testing.
+By default, permutations require a full cis training \code{window}.
+Without one, the association remains available but the permutation
+P-value is missing. Use \code{perm_method = "selected"} for model SNPs only.
 Use \code{\link{burdenTest_all}} to test every transcript.
 }
 \details{
@@ -139,7 +141,10 @@ across analyses. Recoding individual SNPs can change the permutation
 P-value even when the observed Z is unchanged: a moved weight keeps
 its sign at its destination.
 
-\strong{Window inputs.} Use the same coded allele for Z and LD at
+\strong{Window inputs.} Define eligible SNPs before testing, using
+the training window, GWAS coverage and LD panel. The function can
+check overlap but cannot detect omitted non-model SNPs.
+Use the same coded allele for Z and LD at
 each SNP. Supply \code{coded} and \code{other} vectors or an
 \code{alleles} table to translate weights to that coding. Otherwise
 use model coding at overlapping SNPs. Named vectors and matrix axes

@@ -32,21 +32,44 @@ NULL
 }
 
 # Burden t for the placements in idx (k x B): numerator w'z[idx], variance
-# recomputed per draw as w' R[idx, idx] w.
-.placement_stats <- function(w, idx, z, R) {
+# recomputed per draw as w' R[idx, idx] w. Matrix products cost N^2 per draw
+# against k^2 slower element reads, so they win once weights fill the window.
+.placement_stats <- function(w, idx, z, R, dense = 4 * length(w) >= length(z)) {
+  s <- if (dense) .placement_products(w, idx, z, R)
+       else .placement_gather(w, idx, z, R)
+  t <- rep(NA_real_, ncol(idx))
+  ok <- is.finite(s$quad) & s$quad > 0
+  t[ok] <- s$numer[ok] / sqrt(s$quad[ok])
+  t
+}
+
+# Read only the LD entries that each placement uses.
+.placement_gather <- function(w, idx, z, R) {
   k <- length(w); B <- ncol(idx); N <- length(z)
   zm <- matrix(z[as.vector(idx)], k, B)
-  numer <- colSums(zm * w)
   quad <- numeric(B)
   lin <- (idx - 1) * as.numeric(N)  # double: N^2 can exceed integer range
   for (i in seq_len(k)) {
     vals <- matrix(R[as.vector(lin) + rep(idx[i, ], each = k)], k, B)
     quad <- quad + w[i] * colSums(vals * w)
   }
-  t <- rep(NA_real_, B)
-  ok <- is.finite(quad) & quad > 0
-  t[ok] <- numer[ok] / sqrt(quad[ok])
-  t
+  list(numer = colSums(zm * w), quad = quad)
+}
+
+# Placed weights as the columns of W, at most max_cells entries at a time
+# (always at least one placement).
+.placement_products <- function(w, idx, z, R, max_cells = 2e6) {
+  k <- length(w); B <- ncol(idx); N <- length(z)
+  numer <- quad <- numeric(B)
+  step <- max(1, floor(max_cells / N))
+  for (from in seq(1, B, by = step)) {
+    b <- from:min(B, from + step - 1)
+    W <- matrix(0, N, length(b))
+    W[as.vector(idx[, b]) + rep((seq_along(b) - 1) * N, each = k)] <- w
+    numer[b] <- crossprod(z, W)
+    quad[b] <- colSums(W * as.matrix(R %*% W))
+  }
+  list(numer = numer, quad = quad)
 }
 
 .with_perm_seed <- function(seed, expr) {

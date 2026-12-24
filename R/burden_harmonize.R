@@ -19,6 +19,10 @@ NULL
   if (length(hit)) hit[1] else NULL
 }
 
+.has_cols <- function(df, a, b) {
+  !is.null(a) && !is.null(b) && a %in% colnames(df) && b %in% colnames(df)
+}
+
 # Positions as text, independent of scipen: 1000000, never 1e+06. Nonintegers
 # keep enough digits that they cannot round onto a neighbouring integer.
 .format_pos <- function(x) {
@@ -190,6 +194,54 @@ NULL
   out[!duplicated(out$SNP), , drop = FALSE]
 }
 
+# A shared input, or the error kept in its place when preparing it failed.
+.prepared <- function(x) if (inherits(x, "error")) stop(x) else x
+
+# GWAS columns under fixed names, for rows with a usable key. Duplicate keys
+# stay: they matter only for SNPs in a model.
+.gwas_table <- function(sumStats, chr, pos, a1, a2, snpName, Z, beta, se,
+                        usePos) {
+  if (!usePos && !(snpName %in% colnames(sumStats))) {
+    stop("sumStats has no SNP id column '", snpName, "'")
+  }
+  if (usePos && !.has_cols(sumStats, chr, pos)) {
+    stop("sumStats: usePos = TRUE needs chromosome and position columns ",
+         "(pass chr=/pos= naming them)")
+  }
+  # Read by name to avoid collisions with an existing Z column.
+  read <- function(col, convert, missing) {
+    if (!is.null(col) && col %in% colnames(sumStats)) convert(sumStats[[col]])
+    else rep(missing, nrow(sumStats))
+  }
+  allele <- function(x) toupper(trimws(as.character(x)))
+  has_alleles <- .has_cols(sumStats, a1, a2)
+  if (!is.null(Z)) {
+    if (!(Z %in% colnames(sumStats))) stop("sumStats has no Z column '", Z, "'")
+    gw_z <- .as_numeric(sumStats[[Z]])
+    gw_se <- rep(NA_real_, nrow(sumStats))
+  } else {
+    if (!.has_cols(sumStats, beta, se)) {
+      stop("sumStats needs beta and SE columns '", beta, "'/'", se, "'")
+    }
+    gw_se <- .as_numeric(sumStats[[se]])
+    gw_z <- .as_numeric(sumStats[[beta]]) /
+      ifelse(is.finite(gw_se) & gw_se > 0, gw_se, NA_real_)
+  }
+  gw_chr <- read(chr, as.character, NA_character_)
+  gw_pos <- read(pos, .as_numeric, NA_real_)
+  gw <- data.frame(
+    key = .burden_keys(gw_chr, gw_pos, if (!usePos) sumStats[[snpName]],
+                       usePos, "sumStats"),
+    Z = gw_z,
+    A1 = read(if (has_alleles) a1, allele, NA_character_),
+    A2 = read(if (has_alleles) a2, allele, NA_character_),
+    SE = gw_se, chr = gw_chr, pos = gw_pos, stringsAsFactors = FALSE)
+  ok <- if (usePos)
+    !is.na(gw$chr) & nzchar(trimws(gw$chr)) & is.finite(gw$pos)
+  else !is.na(gw$key) & nzchar(gw$key)
+  gw[ok, , drop = FALSE]
+}
+
 # Validate the names of the whole panel; .ld_subset() reads the values.
 .ld_extract <- function(ld, ld_alleles) {
   alleles <- NULL
@@ -240,7 +292,7 @@ NULL
 .burden_row <- function(gene, feature, status, reason, z = NA_real_,
                         p = NA_real_, permute_p = NA_real_,
                         top_snp = NA_character_, top_snp_p = NA_real_,
-                        perm_method = "selected", perm_status = NA_character_,
+                        perm_method = "window", perm_status = NA_character_,
                         perm_B = NA_integer_, perm_mc_se = NA_real_,
                         perm_seed = NULL, perm_window_n = NA_integer_,
                         perm_n_ge = NA_integer_, perm_n_tie = NA_integer_,
