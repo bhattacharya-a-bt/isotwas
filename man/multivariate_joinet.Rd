@@ -53,7 +53,7 @@ multivariate_joinet(
 inside each external training fold.}
 }
 \value{
-data frame of elastic net, lasso, and LMM based predictions
+An isotwas_model with transcript weights and CV predictions.
 }
 \description{
 The function trains multivariate elastic net models for all

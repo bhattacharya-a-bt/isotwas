@@ -99,10 +99,10 @@ with D being the degree matrix (diagonal with row sums of S).
 The graph penalty encourages isoforms with high similarity to have similar
 coefficient vectors across SNPs.
 
-With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-  each fold chooses lambda1 and lambda_graph by cross-validation within its
-  own training samples, and predicts its held-out samples with that fit. The
-  weights are the fit to all samples.
+
+In nested mode each outer training set selects the L1 and graph
+penalties before predicting its holdout. Final weights use all samples.
+
 
 
 The similarity matrix encodes prior knowledge about isoform relationships.

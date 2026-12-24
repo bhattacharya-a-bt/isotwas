@@ -17,15 +17,15 @@
 #' @param seed int, random seed
 #' @param folds Optional training indices per fold (list) or one fold label
 #'   (1 to K) per sample.
-#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses each transcript's lambda by cross-validation within its
-#'   own training samples, and predicts its held-out samples with that fit. The
-#'   weights are the fit to all samples. This applies to the gaussian family;
-#'   other families are scored by the cross-validation that tuned them.
 #' @param cv_mode "plain" (default) scores held-out tuning predictions;
 #'   "nested" retunes within each outer training set.
 #'
-#' @return data frame of elastic net, lasso, and LMM based predictions
+#' @details
+#' In nested mode each outer training set selects each transcript's lambda
+#' before predicting its holdout. Final weights use all samples. Nested
+#' scoring requires the Gaussian family.
+#'
+#' @return An isotwas_model with transcript weights and CV predictions.
 #'
 #' @importFrom glmnet cv.glmnet
 #' @importFrom parallel mclapply

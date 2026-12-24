@@ -22,14 +22,16 @@
 #'   same data and folds. Leave NULL.
 #' @param folds Optional training indices per fold (list) or one fold label
 #'   (1 to K) per sample.
-#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses lambda by cross-validation within its own training
-#'   samples, and predicts its held-out samples with that fit. The weights are
-#'   the fit to all samples. Omega is taken as given; compute_isotwas() chooses
-#'   lambda and Omega together this way.
 #'
 #' @param cv_mode "plain" (default) scores held-out tuning predictions;
 #'   "nested" retunes within each outer training set.
+#'
+#' @details
+#' In nested mode each outer training set selects lambda for the supplied
+#' Omega before predicting its holdout. Final weights use all samples. The
+#' driver also chooses among Omega candidates estimated once on all
+#' samples.
+#'
 #' @return an isotwas_model, with the lambda path in \code{lambda}, the chosen
 #'   value in \code{best_lambda}, and in \code{cv_r2} the cross-validated
 #'   R-squared of each transcript (rows) at each lambda (columns), whose column

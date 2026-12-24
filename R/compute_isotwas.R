@@ -4,11 +4,11 @@
 #' model for each transcript is chosen by cross-validated R-squared.
 #' Plain CV is the default. Use nested CV to evaluate tuning on outer folds.
 #'
-#' @param X matrix, design matrix of SNP dosages
-#' @param Y matrix, matrix of G isoform expression across columns
-#' @param Y.rep matrix, matrix of G isoform expression with replicates
-#' @param R int, number of replicates
-#' @param id vector, vector of sample ids showing rep to id
+#' @param X SNP dosage matrix, with samples in rows and SNPs in columns.
+#' @param Y Expression matrix, with samples in X order and transcripts in columns.
+#' @param Y.rep Transcript expression matrix including replicate measurements.
+#' @param R Number of replicates.
+#' @param id Sample ID for each replicate.
 #' @param omega_est character, passed to compute_omega() as its \code{method}:
 #'   'replicates', 'residuals' or 'mean'
 #' @param r2_scale character, how methods are scored for comparison:
@@ -25,16 +25,15 @@
 #' @param verbose logical, print progress messages
 #' @param par logical, uses mclapply to parallelize model fit
 #' @param n.cores int, number of parallel cores
-#' @param tx_names vector, character vector of tx names - order of columns of Y
+#' @param tx_names Transcript names in Y column order.
 #' @param seed int, random seed
 #' @param return_all logical, return R2 for all models?
 #' @param tol.in numeric, tolerance for objective difference
 #' @param maxit.in int, maximum number of iterations
 #' @param joinet_nfolds_int int, folds for joinet's inner cross-validation.
 #' @param sgl_nlambda int, lambda path length for multivariate_sgl
-#' @param gene_exp vector, total gene expression, one finite value per
-#'   sample. If given, a transcript-to-gene model is also fitted (see
-#'   Details).
+#' @param gene_exp Optional total gene expression, one finite value per
+#'   sample, for the transcript-to-gene model.
 #' @param run_all logical, run all methods
 #' @param shared_folds Use the same CV splits across methods (default TRUE).
 #'   FALSE lets each method draw its own.
@@ -81,21 +80,15 @@
 #' selected no SNPs scores -Inf, and a transcript for which every model is
 #' empty is labelled NA.
 #'
-#' With \code{cv_mode = "nested"}, the cross-validated predictions are
-#' nested: in each fold, a method's tuning (its penalties and alpha, spls's
-#' K and eta, mrce_lasso's lambda and Omega, the stacking weights) is chosen
-#' by cross-validation within the fold's training samples, and that fit
-#' predicts the held-out samples. The weights are the fit to all samples in
-#' either mode, so with fixed seed, folds and method set the full-sample
-#' coefficients do not change with \code{cv_mode}; the scores, the winning
-#' method per transcript and any downstream transcript-to-gene weights can.
-#' The Omegas that mrce_lasso chooses among are estimated once, from all
-#' samples' expression, in both modes, and the transcript-to-gene model is
-#' fitted (by its own plain tuning cross-validation) to whichever
-#' predictions the mode produced, so neither mode is an end-to-end
-#' independent validation. BLUP and SuSiE tune nothing across folds and
-#' joinet's external folds already refit its whole procedure, so those
-#' scores are the same in both modes.
+#' \strong{Scope of nested CV.} Each outer training set tunes the method
+#' before predicting its holdout. Both modes fit final weights on all
+#' samples. Changing modes can change scores, the winning method and
+#' downstream transcript-to-gene weights. BLUP and SuSiE tune nothing
+#' across folds; joinet already refits within external folds.
+#'
+#' Neither mode independently validates the entire pipeline. MRCE selects
+#' among Omega candidates estimated from all samples. The transcript-to-gene
+#' model uses plain CV on the resulting predictions in either mode.
 #'
 #' \code{r2_scale = 'legacy'} reproduces the scoring rules of earlier
 #' versions. mrce_lasso, sgl, mtlasso, stacking and graph_reg score the

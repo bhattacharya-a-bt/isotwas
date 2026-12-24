@@ -53,16 +53,14 @@ univariate_elasticnet(
 "nested" retunes within each outer training set.}
 }
 \value{
-data frame of elastic net, lasso, and LMM based predictions
+An isotwas_model with transcript weights and CV predictions.
 }
 \description{
 The function trains unvariate elastic models individually for all
 isoform transcripts
 }
 \details{
-With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-  each fold chooses each transcript's lambda by cross-validation within its
-  own training samples, and predicts its held-out samples with that fit. The
-  weights are the fit to all samples. This applies to the gaussian family;
-  other families are scored by the cross-validation that tuned them.
+In nested mode each outer training set selects each transcript's lambda
+before predicting its holdout. Final weights use all samples. Nested
+scoring requires the Gaussian family.
 }

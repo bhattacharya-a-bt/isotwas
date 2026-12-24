@@ -19,7 +19,7 @@
 #' @param cv_mode "plain" (default) and "nested" give the same scores. SuSiE
 #'   tunes nothing across folds.
 #'
-#' @return data frame of elastic net, lasso, and LMM based predictions
+#' @return An isotwas_model with transcript weights and CV predictions.
 #'
 #' @importFrom glmnet cv.glmnet
 #' @importFrom parallel mclapply

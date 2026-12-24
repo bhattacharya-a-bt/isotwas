@@ -29,7 +29,7 @@ multivariate_elasticnet(
 
 \item{scale}{logical, T/F to scale Y by Omega}
 
-\item{alpha}{numeric, elastic net mixing parameter}
+\item{alpha}{Reserved for compatibility. The fit compares 0, 0.5 and 1.}
 
 \item{nfolds}{int, number of CV folds}
 
@@ -50,15 +50,15 @@ multivariate_elasticnet(
 "nested" retunes within each outer training set.}
 }
 \value{
-data frame of elastic net, lasso, and LMM based predictions
+An isotwas_model with transcript weights and CV predictions.
 }
 \description{
 The function trains multivariate elastic net models for all
 isoform transcripts jointly
 }
 \details{
-With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-  each fold chooses lambda and each transcript's alpha by cross-validation
-  within its own training samples, and predicts its held-out samples with
-  that fit. The weights are the fit to all samples.
+In nested mode each outer training set selects lambda and each
+transcript's alpha before predicting its holdout. Final weights use all
+samples. In plain mode each transcript's P-value uses the predictions
+for its winning alpha.
 }

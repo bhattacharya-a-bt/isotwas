@@ -39,12 +39,13 @@
 #'   versions did. Default FALSE.
 #' @param folds Optional training indices per fold (list) or one fold label
 #'   (1 to K) per sample.
-#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses lambda1 and lambda_graph by cross-validation within its
-#'   own training samples, and predicts its held-out samples with that fit. The
-#'   weights are the fit to all samples.
 #' @param cv_mode "plain" (default) scores held-out tuning predictions;
 #'   "nested" retunes within each outer training set.
+#'
+#' @details
+#' In nested mode each outer training set selects the L1 and graph
+#' penalties before predicting its holdout. Final weights use all samples.
+#'
 #' @return isotwas_model object containing:
 #'   \itemize{
 #'     \item transcripts: list of transcript_model objects

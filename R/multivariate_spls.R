@@ -14,14 +14,14 @@
 #' @param folds Optional training indices per fold (list) or one fold label
 #'   (1 to K) per sample.
 #'
-#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses K (at most 3) and eta by cross-validation within its own
-#'   training samples, and predicts its held-out samples with that fit. The
-#'   weights are the fit to all samples.
-#'
 #' @param cv_mode "plain" (default) scores held-out tuning predictions;
 #'   "nested" retunes within each outer training set.
-#' @return spls models
+#'
+#' @details
+#' In nested mode each outer training set selects K (up to 3) and eta
+#' before predicting its holdout. Final weights use all samples.
+#'
+#' @return An isotwas_model with transcript weights and CV predictions.
 #'
 #' @importFrom spls cv.spls
 #' @importFrom spls spls

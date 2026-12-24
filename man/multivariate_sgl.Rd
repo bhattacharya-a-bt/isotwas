@@ -71,8 +71,7 @@ This method encourages both:
 The penalty is: alpha * ||B||_1 + (1-alpha) * sum_j ||B_j||_2
 where B_j is the j-th row of B (effects of SNP j across all isoforms)
 
-With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-  each fold chooses the penalty by cross-validation within its own training
-  samples, and predicts its held-out samples with that fit. The weights are
-  the fit to all samples.
+
+In nested mode each outer training set selects the penalty before
+predicting its holdout. Final weights use all samples.
 }

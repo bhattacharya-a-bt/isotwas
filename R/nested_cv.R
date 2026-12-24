@@ -1,29 +1,15 @@
 #' Nested cross-validation for the fitting methods
 #'
-#' Every method that tunes a parameter (a penalty, an alpha, K and eta, an
-#' Omega, stacking weights) chooses it by cross-validation. Scoring the
-#' method by the cross-validated predictions of that same tuning, as earlier
-#' versions did, lets the held-out samples choose the parameter they are then
-#' predicted with, which biases the R-squared upwards, the more so the more a
-#' method searches. Model selection compares these R-squared across methods,
-#' so methods that search more won more often.
-#'
-#' .nest_cv() replaces a model's cross-validated predictions with nested ones:
-#' for each outer fold, the method's whole tuning and fitting procedure is
-#' rerun on that fold's training samples alone (with inner folds drawn from
-#' them), and the fit predicts the held-out samples. The weights are not
-#' touched: they stay those of the fit to all samples.
+#' Plain CV reuses tuning predictions, which can inflate scores.
+#' Nested CV retunes on each outer training set before predicting its
+#' holdout. Both modes estimate the final weights on all samples.
 #'
 #' @name nested_cv
 #' @keywords internal
 #' @noRd
 NULL
 
-#' Whether a fit scores itself by nested cross-validation
-#'
-#' Always, except for the fold refits that nested cross-validation itself
-#' runs (inside .unnested()), which use the method's own tuning without
-#' nesting again.
+#' Allow nesting only outside an outer-fold refit
 #' @noRd
 .nesting_on <- function() !isTRUE(.isotwas_cache$unnested)
 

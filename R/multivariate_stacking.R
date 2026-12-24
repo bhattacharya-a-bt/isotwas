@@ -17,10 +17,6 @@
 #' @param seed int, random seed
 #' @param folds Optional training indices per fold (list) or one fold label
 #'   (1 to K) per sample. Applies to stacking weights only.
-#' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses the base learners' penalties and the stacking weights by
-#'   cross-validation within its own training samples, and predicts its held-
-#'   out samples with that fit. The weights are the fit to all samples.
 #' @param parallel logical, use parallel processing for base methods
 #' @param n.cores int, number of cores for parallel processing
 #'
@@ -30,6 +26,12 @@
 #'   versions did. Default FALSE.
 #' @param cv_mode "plain" (default) scores held-out tuning predictions;
 #'   "nested" retunes within each outer training set.
+#'
+#' @details
+#' In nested mode each outer training set selects the base learners'
+#' penalties and stacking weights before predicting its holdout. Final
+#' weights use all samples.
+#'
 #' @return isotwas_model object with stacked predictions
 #'
 #' @export

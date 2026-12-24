@@ -50,7 +50,7 @@ univariate_susie(
 tunes nothing across folds.}
 }
 \value{
-data frame of elastic net, lasso, and LMM based predictions
+An isotwas_model with transcript weights and CV predictions.
 }
 \description{
 The function trains unvariate SuSiE models individually for all

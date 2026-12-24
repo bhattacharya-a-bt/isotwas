@@ -40,19 +40,18 @@ compute_isotwas(
 )
 }
 \arguments{
-\item{X}{matrix, design matrix of SNP dosages}
+\item{X}{SNP dosage matrix, with samples in rows and SNPs in columns.}
 
-\item{Y}{matrix, matrix of G isoform expression across columns}
+\item{Y}{Expression matrix, with samples in X order and transcripts in columns.}
 
-\item{gene_exp}{vector, total gene expression, one finite value per
-sample. If given, a transcript-to-gene model is also fitted (see
-Details).}
+\item{gene_exp}{Optional total gene expression, one finite value per
+sample, for the transcript-to-gene model.}
 
-\item{Y.rep}{matrix, matrix of G isoform expression with replicates}
+\item{Y.rep}{Transcript expression matrix including replicate measurements.}
 
-\item{R}{int, number of replicates}
+\item{R}{Number of replicates.}
 
-\item{id}{vector, vector of sample ids showing rep to id}
+\item{id}{Sample ID for each replicate.}
 
 \item{omega_est}{character, passed to compute_omega() as its \code{method}:
 'replicates', 'residuals' or 'mean'}
@@ -83,7 +82,7 @@ this method.}
 
 \item{n.cores}{int, number of parallel cores}
 
-\item{tx_names}{vector, character vector of tx names - order of columns of Y}
+\item{tx_names}{Transcript names in Y column order.}
 
 \item{seed}{int, random seed}
 
@@ -154,21 +153,15 @@ correlated with expression scores 0 and its model is emptied. A model that
 selected no SNPs scores -Inf, and a transcript for which every model is
 empty is labelled NA.
 
-With \code{cv_mode = "nested"}, the cross-validated predictions are
-nested: in each fold, a method's tuning (its penalties and alpha, spls's
-K and eta, mrce_lasso's lambda and Omega, the stacking weights) is chosen
-by cross-validation within the fold's training samples, and that fit
-predicts the held-out samples. The weights are the fit to all samples in
-either mode, so with fixed seed, folds and method set the full-sample
-coefficients do not change with \code{cv_mode}; the scores, the winning
-method per transcript and any downstream transcript-to-gene weights can.
-The Omegas that mrce_lasso chooses among are estimated once, from all
-samples' expression, in both modes, and the transcript-to-gene model is
-fitted (by its own plain tuning cross-validation) to whichever
-predictions the mode produced, so neither mode is an end-to-end
-independent validation. BLUP and SuSiE tune nothing across folds and
-joinet's external folds already refit its whole procedure, so those
-scores are the same in both modes.
+\strong{Scope of nested CV.} Each outer training set tunes the method
+before predicting its holdout. Both modes fit final weights on all
+samples. Changing modes can change scores, the winning method and
+downstream transcript-to-gene weights. BLUP and SuSiE tune nothing
+across folds; joinet already refits within external folds.
+
+Neither mode independently validates the entire pipeline. MRCE selects
+among Omega candidates estimated from all samples. The transcript-to-gene
+model uses plain CV on the resulting predictions in either mode.
 
 \code{r2_scale = 'legacy'} reproduces the scoring rules of earlier
 versions. mrce_lasso, sgl, mtlasso, stacking and graph_reg score the

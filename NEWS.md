@@ -125,14 +125,12 @@ genes).
 
 ## Changes to fitted models
 
-* Every method that tunes something is now scored by nested
-  cross-validation. **This changes the cross-validated R-squared and
-  p-values of published models, and so which method `compute_isotwas()`
-  selects.** The weights do not change, though which fits are emptied for
-  carrying no signal can.
+* Set `cv_mode = "nested"` to score tuned methods on outer folds.
+  **This can change cross-validated R-squared, P-values and the method
+  selected for each transcript.** Each method still estimates weights
+  from the full sample, though which fits are emptied can change.
 
-  Each method chose its tuning parameters by cross-validation and was then
-  scored by the predictions of that same cross-validation:
+  Plain CV scores methods using the same predictions used for tuning:
   `univariate_elasticnet()` and `multivariate_elasticnet()` by glmnet's
   `lambda.min` (and, for the latter, each transcript's best alpha);
   `multivariate_sgl()`, `multivariate_mtlasso()` and
@@ -140,12 +138,10 @@ genes).
   `compute_mrce()` and `compute_isotwas()`'s mrce_lasso by the best lambda
   and Omega; `multivariate_spls()` by K and eta chosen by `cv.spls` on all
   samples; and `multivariate_stacking()` by base-learner penalties and
-  stacking weights fitted to all samples. The held-out samples thus helped
-  choose the parameters they were predicted with. That biased each
-  method's R-squared upwards, the more so the more it searched, and tilted
-  selection toward those methods.
+  stacking weights fitted to all samples. This can inflate R-squared,
+  especially for methods that search more settings.
 
-  Now, for each fold, the method's whole tuning and fitting is rerun on that
+  In nested mode, each fold repeats tuning and fitting on that
   fold's training samples alone, with inner folds drawn from them, and the
   fit predicts the held-out samples. All methods use the same inner folds,
   except mtlasso's RMTL backend, whose `cvMTL()` draws its own. Each fold's
@@ -159,15 +155,13 @@ genes).
   samples. A method called without `folds` draws its outer folds as
   `compute_isotwas()` draws its shared ones.
 
-  Each tuned method runs about nfolds + 1 times as long. In simulations
+  Nested CV adds one refit per outer fold. In simulations
   (300 samples, 150 SNPs, 3 transcripts; 40 genes of pure noise and 40 with
   3 causal SNPs) with univariate (enet and SuSiE), mtlasso, graph_reg, spls
   and sgl, the share of pure-noise transcripts whose selected model scored
   above 0.01 fell from 17.5% to 10%; under noise, mtlasso, sgl and
   graph_reg no longer won far more often than spls; and `compute_isotwas()`
-  took about five times as long. There is no option to score without
-  nesting; to reproduce scores from earlier versions, install the last
-  commit before this change.
+  took about five times as long.
 
 * `univariate_blup()` now uses the standard ridge-BLUP prior, K = I, as in
   `rrBLUP::mixed.solve(y, Z = X, K = diag(m))`. **This changes published

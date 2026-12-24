@@ -41,15 +41,13 @@ multivariate_spls(
 "nested" retunes within each outer training set.}
 }
 \value{
-spls models
+An isotwas_model with transcript weights and CV predictions.
 }
 \description{
 The function trains multivariate spls for all
 isoform transcripts jointly
 }
 \details{
-With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
-  each fold chooses K (at most 3) and eta by cross-validation within its own
-  training samples, and predicts its held-out samples with that fit. The
-  weights are the fit to all samples.
+In nested mode each outer training set selects K (up to 3) and eta
+before predicting its holdout. Final weights use all samples.
 }

@@ -25,7 +25,7 @@
 #' of that time is its inner cross-validation. Lowering \code{nfolds.int} is
 #' the first way to make it cheaper.
 #'
-#' @return data frame of elastic net, lasso, and LMM based predictions
+#' @return An isotwas_model with transcript weights and CV predictions.
 #'
 #' @importFrom pbapply pbapply
 #' @importFrom tibble tibble
