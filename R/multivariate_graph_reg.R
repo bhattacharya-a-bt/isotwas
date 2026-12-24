@@ -423,7 +423,8 @@ multivariate_graph_reg <- function(X,
 
 #' Fit graph-regularized elastic net using coordinate descent
 #'
-#' Solves: min (1/2n)||Y - XB||²_F + λ₁α||B||₁ + λ₁(1-α)/2||B||²_F + λ_g/2 tr(B'BL)
+#' Minimize \eqn{\|Y-XB\|_F^2/(2n) + \lambda_1 \alpha \|B\|_1 +
+#' \lambda_1 (1-\alpha) \|B\|_F^2/2 + \lambda_g \mathrm{tr}(B'BL)/2}.
 #'
 #' Compiled; see .fit_graph_reg_r for the R reference it reproduces.
 #'
@@ -528,7 +529,7 @@ multivariate_graph_reg <- function(X,
 #' Create similarity matrix from shared exons
 #'
 #' Helper function to create an isoform similarity matrix based on shared exons.
-#' Uses Jaccard similarity: |A ∩ B| / |A ∪ B|
+#' Jaccard similarity divides the size of the intersection by the size of the union.
 #'
 #' @param exon_list named list where each element is a character vector of exon IDs
 #'   for that isoform. Names should match isoform/transcript IDs.
