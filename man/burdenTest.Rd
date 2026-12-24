@@ -91,7 +91,8 @@ subject to the memory limit below.}
 One row with Gene, Feature, Z, P, permute.P, topSNP, topSNP.P,
   filtering counts, retained squared weight fraction (\code{w2_frac_used})
   and permutation diagnostics. Check \code{status} and \code{reason}
-  when statistics are missing.
+  when statistics are missing. Empty transcript models and unsupported
+  model formats return a character message.
 }
 \description{
 Combine model weights, GWAS Z scores and linkage disequilibrium (LD).
@@ -103,32 +104,42 @@ Use \code{\link{burdenTest_all}} to test every transcript.
 does not convert coordinates. Complementing both alleles preserves the
 sign; swapping the counted allele reverses it. Incompatible pairs drop
 out. Supply allele columns unless you have verified alignment yourself.
-Duplicate keys must agree on alleles, values and coordinates.
-Legacy tables must identify at most one feature per call.
+With \code{usePos = TRUE}, use LD names such as \code{1:1000000}.
+Duplicate model keys and matching GWAS rows must agree on alleles,
+values and coordinates. Legacy tables can contain only one feature.
+For fitted transcripts, add ALT (counted) and REF (other) to the
+weights by matching SNP IDs to the training genotype metadata.
 
 \strong{Ambiguous strands.} A/T and C/G pairs look the same on both
 strands. The nearest rule drops a pair if the closest unambiguous match
-on either side of it on the chromosome needed complementing. Without
-positions, a majority of complemented matches in the group triggers
-removal. This heuristic groups chr1 with 1. Retained pairs use the
-sign implied by the letters. Use \code{"drop"} to exclude all such pairs.
+on either side needed complementing. Each chromosome uses model
+positions if available, otherwise GWAS positions. This rule groups
+chr1 with 1. If a pair or all its neighbours lack positions, a
+majority of complemented matches triggers removal. Ties or absent
+evidence leave the pair unresolved. Retained pairs use the sign
+implied by the letters. Use \code{"drop"} to exclude all such pairs.
 
-\strong{LD coding.} Give a square, finite matrix with SNP IDs on both
-axes. With a coding map in \code{ld$alleles} or \code{ld_alleles},
-the test flips both the row and column for each reversed dosage.
-Without a map it assumes model coding.
+\strong{LD coding.} Supply a square matrix with unique SNP IDs on both
+axes. The retained submatrix must be finite and symmetric. Without a
+map, LD must use model coding. A map in \code{ld$alleles} or
+\code{ld_alleles} requires model alleles even with \code{prealigned}.
+The test applies the palindrome rule separately to the map and flips
+both the row and column for each reversed dosage.
 
 \strong{Window inputs.} Use the same coded allele for Z and LD at
 each SNP. Supply \code{coded} and \code{other} vectors or an
 \code{alleles} table to translate weights to that coding. Otherwise
 use model coding at overlapping SNPs. Named vectors and matrix axes
 must cover the same SNPs; unnamed inputs follow \code{snp} order.
-If omitted, IDs come from Z names or LD dimnames. All retained SNPs
+If omitted, IDs come from Z names or LD dimnames. Retained nonzero SNPs
 must be present with matching Z and LD after alignment (tolerance
 \code{1e-6}). Missing or inconsistent windows yield \code{NA} for
-\code{permute.P}; see \code{perm_status}. The null never switches.
+\code{permute.P}; see \code{perm_status}. This also applies if window
+coding would exclude a palindrome used in the observed test.
 
 \strong{Permutation inference.} Each placement uses its own LD variance.
+Above \code{alpha}, \code{perm_status} is \code{"not_run"} and
+\code{permute.P} is 1 for selected SNPs or NA for a window.
 The two-sided tail includes ties (\code{perm_n_tie}). \code{perm_B}
 counts valid placements; \code{perm_n_invalid} counts those excluded
 for undefined or nonpositive variance. Above either the placement limit

@@ -249,6 +249,70 @@ test_that("LD allele coding needs model alleles, even when prealigned", {
                           prealigned = TRUE), "LD allele coding")
 })
 
+# Three equally weighted SNPs, palindrome in the middle; GWAS in model coding,
+# LD map written on the other strand.
+pal_mod <- bmod(c("rsL", "rsP", "rsR"), c(1, 1, 1), c("A", "A", "A"),
+                c("C", "T", "C"), chr = "1", pos = c(100, 200, 300))
+pal_ss <- bgwas(pal_mod$SNP, pal_mod$ALT, pal_mod$REF, c(2, 2, 2))
+pal_ld <- bld(pal_mod$SNP, matrix(.5, 3, 3) + diag(.5, 3))
+pal_map <- data.frame(SNP = pal_mod$SNP, coded = "T", other = c("G", "A", "G"),
+                      stringsAsFactors = FALSE)
+
+test_that("palindromes are excluded when the LD coding is on the other strand", {
+  run <- function(map = pal_map, mod = pal_mod, ...)
+    run_burden(mod, pal_ss, pal_ld, ld_alleles = map, ...)
+  r <- run()
+  expect_equal(r$Z, 4 / sqrt(3))
+  expect_equal(r$nSNP_used, 2L)
+  expect_equal(r$n_palindromic_dropped, 1L)
+  expect_equal(r$n_ld_allele_mismatch, 0L)
+  # Explicit policies: letters as written, or no palindromes at all.
+  expect_equal(run(palindromic = "keep")$Z, 6 / sqrt(2))
+  rd <- run(palindromic = "drop")
+  expect_equal(rd$Z, 4 / sqrt(3)); expect_equal(rd$n_palindromic_dropped, 1L)
+  # Without positions the majority of LD pairs decides.
+  r0 <- run(mod = pal_mod[setdiff(names(pal_mod), c("Chromosome", "Position"))])
+  expect_equal(r0$n_palindromic_dropped, 1L)
+  # A map in model coding keeps every SNP.
+  same <- transform(pal_map, coded = pal_mod$ALT, other = pal_mod$REF)
+  r1 <- run(same)
+  expect_equal(r1$Z, 6 / sqrt(6)); expect_equal(r1$n_palindromic_dropped, 0L)
+})
+
+test_that("prealigned GWAS skips GWAS checks but not LD strand evidence", {
+  run <- function(...) run_burden(pal_mod, pal_ss, pal_ld, prealigned = TRUE, ...)
+  r <- run(ld_alleles = pal_map)
+  expect_equal(r$Z, 4 / sqrt(3)); expect_equal(r$n_palindromic_dropped, 1L)
+  expect_equal(run(ld_alleles = pal_map, palindromic = "keep")$Z, 6 / sqrt(2))
+  # No map asserts model coding, so nothing is ambiguous.
+  expect_equal(run()$Z, 6 / sqrt(6))
+  expect_equal(run(palindromic = "drop")$nSNP_used, 3L)
+})
+
+test_that("missing LD map rows are mismatches and give no strand evidence", {
+  run <- function(map, ss = pal_ss)
+    run_burden(pal_mod, ss, pal_ld, ld_alleles = map)
+  # The remaining neighbour still shows the strand.
+  r <- run(pal_map[-1, ])
+  expect_equal(r$n_ld_allele_mismatch, 1L)
+  expect_equal(r$n_palindromic_dropped, 1L); expect_equal(r$Z, 2)
+  # The palindrome's own row is missing: one drop, counted once.
+  r <- run(pal_map[-2, ])
+  expect_equal(r$n_ld_allele_mismatch, 1L)
+  expect_equal(r$n_palindromic_dropped, 0L); expect_equal(r$Z, 4 / sqrt(3))
+  # Only the palindrome is mapped: kept, and counted as unresolved once.
+  r <- run(pal_map[2, ])
+  expect_equal(r$n_ld_allele_mismatch, 2L)
+  expect_equal(r$n_palindromic_unresolved, 1L); expect_equal(r$nSNP_used, 1L)
+  # Unresolved from the GWAS alone, then excluded on LD evidence from model
+  # SNPs that the GWAS lacks.
+  r <- run(pal_map, pal_ss[2, ])
+  expect_equal(r$status, "untestable")
+  expect_equal(r$n_not_in_gwas, 2L)
+  expect_equal(r$n_palindromic_dropped, 1L)
+  expect_equal(r$n_palindromic_unresolved, 0L)
+})
+
 test_that("selected permutations count ties exactly; 1-SNP marks not_testable", {
   mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
   ss <- bgwas(mod$SNP, "T", "C", c(2, 0))

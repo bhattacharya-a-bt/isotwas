@@ -19,6 +19,18 @@ NULL
   if (length(hit)) hit[1] else NULL
 }
 
+# Positions as text, independent of scipen: 1000000, never 1e+06. Nonintegers
+# keep enough digits that they cannot round onto a neighbouring integer.
+.format_pos <- function(x) {
+  x <- .as_numeric(x)
+  out <- sprintf("%.15g", x)
+  inexact <- is.finite(x) & .as_numeric(out) != x
+  out[inexact] <- sprintf("%.17g", x[inexact])
+  whole <- is.finite(x) & x == floor(x)
+  out[whole] <- sprintf("%.0f", x[whole])
+  out
+}
+
 # Only palindrome grouping ignores the chr prefix.
 .burden_keys <- function(chr_v, pos_v, snp_v, usePos, label) {
   if (usePos) {
@@ -26,7 +38,7 @@ NULL
       stop(label, ": usePos = TRUE needs chromosome and position columns ",
            "(pass chr=/pos= for sumStats; the model needs Chromosome/Position)")
     }
-    paste(trimws(as.character(chr_v)), pos_v, sep = ":")
+    paste(trimws(as.character(chr_v)), .format_pos(pos_v), sep = ":")
   } else {
     trimws(as.character(snp_v))
   }
@@ -49,7 +61,7 @@ NULL
     if (length(a) != length(b)) return(FALSE)
     if (is.numeric(a) && is.numeric(b)) {
       return(all((is.na(a) & is.na(b)) |
-                 (!is.na(a) & !is.na(b) & abs(a - b) <= 1e-12)))
+                 (!is.na(a) & !is.na(b) & (a == b | abs(a - b) <= 1e-12))))
     }
     identical(as.character(a), as.character(b))
   }
@@ -110,14 +122,15 @@ NULL
 .palindrome_drops <- function(policy, pal, comp, chr, pos) {
   cand <- which(pal)
   drop <- rep(FALSE, length(pal))
-  unresolved <- 0L
-  if (!length(cand) || policy == "keep") return(list(drop = drop, unresolved = 0L))
-  if (policy == "drop") { drop[cand] <- TRUE; return(list(drop = drop, unresolved = 0L)) }
+  open <- drop  # kept without any strand evidence
+  result <- function() list(drop = drop, unresolved = sum(open), open = open)
+  if (!length(cand) || policy == "keep") return(result())
+  if (policy == "drop") { drop[cand] <- TRUE; return(result()) }
   known_all <- which(!pal)
   for (g in unique(chr[cand])) {
     cg <- cand[chr[cand] == g]
     kg <- known_all[chr[known_all] == g]
-    if (!length(kg)) { unresolved <- unresolved + length(cg); next }
+    if (!length(kg)) { open[cg] <- TRUE; next }
     kn <- kg[is.finite(pos[kg])]
     placed <- is.finite(pos[cg]) & length(kn) > 0L
     near <- cg[placed]; rest <- cg[!placed]
@@ -132,10 +145,22 @@ NULL
       # No positional evidence: use the majority strand of the whole group.
       frac <- mean(comp[kg])
       if (frac > 0.5) drop[rest] <- TRUE
-      if (frac == 0.5) unresolved <- unresolved + length(rest)
+      if (frac == 0.5) open[rest] <- TRUE
     }
   }
-  list(drop = drop, unresolved = unresolved)
+  result()
+}
+
+# Infer strand separately for each coding map. Only matched pairs give evidence.
+.coding_check <- function(policy, coded, other, ref) {
+  sign <- .allele_sign_to_counted(coded, other, ref$counted, ref$other_m)
+  drop <- open <- rep(FALSE, length(sign))
+  ok <- which(!is.na(sign))
+  harm <- .harmonize_pairs(ref$counted[ok], ref$other_m[ok],
+                           coded[ok], other[ok])
+  dp <- .palindrome_drops(policy, harm$pal, harm$comp, ref$chr[ok], ref$pos[ok])
+  drop[ok] <- dp$drop; open[ok] <- dp$open
+  list(sign = sign, drop = drop, open = open)
 }
 
 .norm_ld_alleles <- function(al) {
@@ -164,7 +189,8 @@ NULL
   out[!duplicated(out$SNP), , drop = FALSE]
 }
 
-.ld_extract <- function(ld, ld_alleles, keep = NULL) {
+# Validate the names of the whole panel; .ld_subset() reads the values.
+.ld_extract <- function(ld, ld_alleles) {
   alleles <- NULL
   if (is.list(ld) && !is.matrix(ld) && !inherits(ld, "Matrix")) {
     if (is.null(ld$R)) stop("LD list must have an R matrix")
@@ -177,10 +203,7 @@ NULL
     alleles <- .norm_ld_alleles(ld_alleles)
     R <- ld
   }
-  # Validate the whole panel first; densify a sparse one only after
-  # subsetting it to the requested SNPs.
-  sparse <- inherits(R, "Matrix")
-  if (!sparse) R <- as.matrix(R)
+  if (!inherits(R, "Matrix")) R <- as.matrix(R)
   if (nrow(R) != ncol(R)) stop("LD matrix must be square")
   rn <- rownames(R); cn <- colnames(R)
   if (is.null(rn) || is.null(cn)) {
@@ -196,14 +219,19 @@ NULL
   if (!setequal(rn, cn)) {
     stop("LD matrix rownames and colnames must name the same SNPs")
   }
-  ids <- if (sparse && !is.null(keep)) keep[keep %in% rn] else rn
-  if (sparse || !identical(rn, cn)) {
-    R <- as.matrix(R[match(ids, rn), match(ids, cn), drop = FALSE])
-  }
+  list(R = R, rows = rn, cols = cn, alleles = alleles)
+}
+
+# Dense LD for the SNPs in ids. Only these entries must be finite.
+.ld_subset <- function(ld_obj, ids) {
+  R <- as.matrix(ld_obj$R[match(ids, ld_obj$rows), match(ids, ld_obj$cols),
+                          drop = FALSE])
   dimnames(R) <- list(ids, ids)
   storage.mode(R) <- "double"
-  if (any(!is.finite(R))) stop("LD matrix contains non-finite values")
-  list(R = R, alleles = alleles)
+  if (any(!is.finite(R))) {
+    stop("LD matrix contains non-finite values for the retained SNPs")
+  }
+  R
 }
 
 `%||%` <- function(a, b) if (!is.null(a)) a else b

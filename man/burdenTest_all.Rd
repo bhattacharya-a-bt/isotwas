@@ -90,9 +90,16 @@ allele. Skips GWAS allele checks and sign changes.}
 subject to the memory limit below.}
 }
 \value{
-A data frame of transcript results and diagnostic columns.
+One row per transcript. Check \code{status} and \code{reason}
+  for errors or untestable transcripts.
 }
 \description{
 Run \code{\link{burdenTest}} for each transcript with the same GWAS
 and LD inputs. See that function for allele and window requirements.
+}
+\details{
+For models from \code{\link{compute_isotwas}}, match each
+  transcript's weight table to the training SNPs and add the counted
+  and other alleles. For large inputs, subset GWAS rows to the union
+  of model SNPs first. Supply the full training window separately.
 }

@@ -184,7 +184,8 @@ NULL
        coded = coded, other = other_w)
 }
 
-.burden_permutation <- function(w, z, R, snp, counted, other_m, twas_z,
+# ref holds the model alleles and coordinates used by .coding_check().
+.burden_permutation <- function(w, z, R, snp, ref, palindromic, twas_z,
                                 p_val, alpha,
                                 nperms, perm_method, perm_seed, window,
                                 perm_exact_max) {
@@ -242,9 +243,15 @@ NULL
 
   # Compare overlap in model coding; permute weights in window coding.
   if (!is.null(win$coded)) {
-    sgn <- .allele_sign_to_counted(win$coded[obs], win$other[obs],
-                                   counted[nz], other_m[nz])
-    if (anyNA(sgn)) { out$status <- "window_invalid"; return(out) }
+    # The observed test is fixed by now, so a palindrome that this coding
+    # would exclude invalidates the window instead of dropping the SNP.
+    m <- match(ref$key, win$snp)
+    chk <- .coding_check(palindromic, win$coded[m], win$other[m], ref)
+    i <- match(snp[nz], ref$key)
+    sgn <- chk$sign[i]
+    if (anyNA(sgn) || any(chk$drop[i])) {
+      out$status <- "window_invalid"; return(out)
+    }
   } else {
     sgn <- rep(1L, k)
   }

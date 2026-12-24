@@ -195,6 +195,32 @@ test_that("window coding signs: strand-only letters vs swapped physical allele",
   expect_equal(run_win(both)$perm_status, "window_invalid")
 })
 
+test_that("a window coding that makes a used palindrome ambiguous is rejected", {
+  snps <- c("rs1", "rs2", "rs3", "rs4")
+  mod <- bmod(snps[1:3], c(1, 1, 1), c("A", "A", "A"), c("C", "T", "C"),
+              chr = "1", pos = c(100, 200, 300))
+  # Zero Z and LD at the palindrome: the overlap check cannot see its sign.
+  z <- c(3, 0, 1, 2)
+  ss <- bgwas(snps[1:3], mod$ALT, mod$REF, z[1:3])
+  run <- function(coded, other, ...) run_burden(
+    mod, ss, bld(snps[1:3]), perm_method = "window",
+    window = list(snp = snps, z = z, R = bld(snps), coded = coded,
+                  other = other), ...)
+  ok <- run(c("A", "A", "A", "A"), c("C", "T", "C", "C"))
+  expect_equal(ok$perm_status, "window_exact")
+  bad <- run(c("T", "T", "T", "T"), c("G", "A", "G", "G"))
+  expect_equal(bad$perm_status, "window_invalid")
+  expect_true(is.na(bad$permute.P))
+  # The observed test does not change.
+  expect_equal(bad$Z, ok$Z); expect_equal(bad$nSNP_used, 3L)
+  expect_equal(bad$n_palindromic_dropped, 0L)
+  # "keep" takes the letters as written.
+  kept <- run(c("T", "T", "T", "T"), c("G", "A", "G", "G"),
+              palindromic = "keep")
+  expect_equal(kept$perm_status, "window_exact")
+  expect_equal(kept$permute.P, brute_window_p(c(1, -1, 1), 1:3, z, bld(snps)))
+})
+
 test_that("window SNP names are trimmed everywhere before matching", {
   base <- run_win(win_obj)$permute.P
   pad <- paste0(" ", win_snps, " ")

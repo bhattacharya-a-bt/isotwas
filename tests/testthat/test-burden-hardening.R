@@ -276,3 +276,96 @@ test_that("usePos keys keep chromosome labels verbatim (chr1 panels)", {
                   usePos = TRUE, alpha = 1)
   expect_equal(r$Z, 4 / sqrt(2))
 })
+
+test_that("burdenTest_all keeps going past failing and empty transcripts", {
+  mk <- function(id, snp, w = 1) create_transcript_model(id,
+    data.frame(SNP = snp, Weight = w, ALT = "T", REF = "C",
+               stringsAsFactors = FALSE), .5, .01, c(1, 1))
+  empty <- mk("txEmpty", "rs1")
+  empty$weights <- empty$weights[0, , drop = FALSE]
+  model <- create_isotwas_model("test",
+    list(txOk = mk("txOk", "rs1"),
+         txErr = mk("txErr", c("rs1", "rs1"), c(1, 2)),  # conflicting rows
+         txEmpty = empty, txLast = mk("txLast", "rs2")),
+    n_samples = 2, n_snps = 2)
+  ss <- bgwas(c("rs1", "rs2"), "T", "C", c(2, 3))
+  run <- function(...) burdenTest_all(model, bld(ss$SNP), "G", ss, a1 = "A1",
+                                      a2 = "A2", Z = "Z", ...)
+  check <- function(r, method) {
+    expect_equal(r$Feature, c("txOk", "txErr", "txEmpty", "txLast"))
+    expect_equal(r$status, c("ok", "error", "untestable", "ok"))
+    expect_equal(r$Z, c(2, NA, NA, 3))
+    expect_match(r$reason[2], "conflicting duplicate")
+    expect_match(r$reason[3], "no non-zero weights")
+    expect_equal(r$perm_method, rep(method, 4))
+  }
+  check(run(), "selected")
+  check(run(perm_method = "selected"), "selected")
+  check(run(perm_method = "window"), "window")
+  expect_error(run(perm_method = "other"), "should be one of")
+})
+
+test_that("GWAS duplicates are checked only for SNPs in the model", {
+  mod <- bmod("rs1", 1, "T", "C")
+  ss <- bgwas(c("rs1", ".", "."), c("T", "T", "A"), c("C", "C", "G"),
+              c(2, 5, -5))
+  expect_equal(run_burden(mod, ss, bld("rs1"))$Z, 2)
+  ss$SNP[2] <- "rs1"
+  expect_error(run_burden(mod, ss, bld("rs1")), "conflicting duplicate")
+})
+
+test_that("infinite duplicate values compare without NA errors", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(c("rs1", "rs1", "rs2"), "T", "C", c(Inf, Inf, 2))
+  r <- run_burden(mod, ss, bld(mod$SNP))
+  expect_equal(r$n_invalid_z, 1L); expect_equal(r$Z, 2)
+  for (z in list(-Inf, 2, NA)) {
+    ss$Z[2] <- z
+    expect_error(run_burden(mod, ss, bld(mod$SNP)), "conflicting duplicate")
+  }
+})
+
+test_that("usePos keys do not depend on scipen or round nonintegers", {
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"),
+              chr = "1", pos = c(1e6, 123456789))
+  ss <- data.frame(Chr = "1", Pos = c(1e6, 123456789), A1 = "T", A2 = "C",
+                   Z = c(2, 2), stringsAsFactors = FALSE)
+  run <- function(ss) burdenTest(mod, bld(c("1:1000000", "1:123456789")), "G",
+                                 ss, chr = "Chr", pos = "Pos", a1 = "A1",
+                                 a2 = "A2", Z = "Z", usePos = TRUE, alpha = 1)
+  old <- options(scipen = 0); on.exit(options(old))
+  for (s in c(-9, 0, 100)) {
+    options(scipen = s)
+    r <- run(ss)
+    expect_equal(r$nSNP_used, 2L); expect_equal(r$Z, 4 / sqrt(2))
+  }
+  # Differs from 1000000 only beyond 15 significant digits.
+  ss$Pos[1] <- 1e6 + 2^-32
+  r <- run(ss)
+  expect_equal(r$n_not_in_gwas, 1L); expect_equal(r$nSNP_used, 1L)
+  expect_equal(.format_pos(c(100.5, 100.1, 3e9, NA)),
+               c("100.5", "100.1", "3000000000", "NA"))
+})
+
+test_that("dense and sparse LD share name checks and used-entry finiteness", {
+  skip_if_not_installed("Matrix")
+  mod <- bmod(c("rs1", "rs2"), c(1, 1), c("T", "T"), c("C", "C"))
+  ss <- bgwas(mod$SNP, "T", "C", c(2, 2))
+  snps <- c("rsX", "rs2", "rs1")
+  R <- bld(snps, matrix(c(1, NA, 0, NA, 1, .5, 0, .5, 1), 3, 3))
+  forms <- list(identity, function(m) Matrix::Matrix(m, sparse = TRUE))
+  for (f in forms) {
+    # A missing value outside the used SNPs is harmless; inside it is not.
+    expect_equal(run_burden(mod, ss, f(R))$Z, 4 / sqrt(3))
+    bad <- R; bad["rs1", "rs2"] <- bad["rs2", "rs1"] <- NA
+    expect_error(run_burden(mod, ss, f(bad)), "non-finite")
+    # Names are checked on the whole panel, including unused SNPs.
+    dup <- R[c(1, 1, 2, 3), c(1, 1, 2, 3)]
+    expect_error(run_burden(mod, ss, f(dup)), "duplicated")
+    # No overlap: untestable, whatever the unused values are.
+    none <- R; none[] <- NA_real_
+    dimnames(none) <- rep(list(c("rsA", "rsB", "rsC")), 2)
+    r <- run_burden(mod, ss, f(none))
+    expect_equal(r$status, "untestable"); expect_equal(r$n_not_in_ld, 2L)
+  }
+})

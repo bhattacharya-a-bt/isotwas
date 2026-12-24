@@ -39,39 +39,50 @@
 #' @return One row with Gene, Feature, Z, P, permute.P, topSNP, topSNP.P,
 #'   filtering counts, retained squared weight fraction (\code{w2_frac_used})
 #'   and permutation diagnostics. Check \code{status} and \code{reason}
-#'   when statistics are missing.
+#'   when statistics are missing. Empty transcript models and unsupported
+#'   model formats return a character message.
 #'
 #' @details
 #' \strong{Matching.} Use SNP IDs across genome builds. This function
 #' does not convert coordinates. Complementing both alleles preserves the
 #' sign; swapping the counted allele reverses it. Incompatible pairs drop
 #' out. Supply allele columns unless you have verified alignment yourself.
-#' Duplicate keys must agree on alleles, values and coordinates.
-#' Legacy tables must identify at most one feature per call.
+#' With \code{usePos = TRUE}, use LD names such as \code{1:1000000}.
+#' Duplicate model keys and matching GWAS rows must agree on alleles,
+#' values and coordinates. Legacy tables can contain only one feature.
+#' For fitted transcripts, add ALT (counted) and REF (other) to the
+#' weights by matching SNP IDs to the training genotype metadata.
 #'
 #' \strong{Ambiguous strands.} A/T and C/G pairs look the same on both
 #' strands. The nearest rule drops a pair if the closest unambiguous match
-#' on either side of it on the chromosome needed complementing. Without
-#' positions, a majority of complemented matches in the group triggers
-#' removal. This heuristic groups chr1 with 1. Retained pairs use the
-#' sign implied by the letters. Use \code{"drop"} to exclude all such pairs.
+#' on either side needed complementing. Each chromosome uses model
+#' positions if available, otherwise GWAS positions. This rule groups
+#' chr1 with 1. If a pair or all its neighbours lack positions, a
+#' majority of complemented matches triggers removal. Ties or absent
+#' evidence leave the pair unresolved. Retained pairs use the sign
+#' implied by the letters. Use \code{"drop"} to exclude all such pairs.
 #'
-#' \strong{LD coding.} Give a square, finite matrix with SNP IDs on both
-#' axes. With a coding map in \code{ld$alleles} or \code{ld_alleles},
-#' the test flips both the row and column for each reversed dosage.
-#' Without a map it assumes model coding.
+#' \strong{LD coding.} Supply a square matrix with unique SNP IDs on both
+#' axes. The retained submatrix must be finite and symmetric. Without a
+#' map, LD must use model coding. A map in \code{ld$alleles} or
+#' \code{ld_alleles} requires model alleles even with \code{prealigned}.
+#' The test applies the palindrome rule separately to the map and flips
+#' both the row and column for each reversed dosage.
 #'
 #' \strong{Window inputs.} Use the same coded allele for Z and LD at
 #' each SNP. Supply \code{coded} and \code{other} vectors or an
 #' \code{alleles} table to translate weights to that coding. Otherwise
 #' use model coding at overlapping SNPs. Named vectors and matrix axes
 #' must cover the same SNPs; unnamed inputs follow \code{snp} order.
-#' If omitted, IDs come from Z names or LD dimnames. All retained SNPs
+#' If omitted, IDs come from Z names or LD dimnames. Retained nonzero SNPs
 #' must be present with matching Z and LD after alignment (tolerance
 #' \code{1e-6}). Missing or inconsistent windows yield \code{NA} for
-#' \code{permute.P}; see \code{perm_status}. The null never switches.
+#' \code{permute.P}; see \code{perm_status}. This also applies if window
+#' coding would exclude a palindrome used in the observed test.
 #'
 #' \strong{Permutation inference.} Each placement uses its own LD variance.
+#' Above \code{alpha}, \code{perm_status} is \code{"not_run"} and
+#' \code{permute.P} is 1 for selected SNPs or NA for a window.
 #' The two-sided tail includes ties (\code{perm_n_tie}). \code{perm_B}
 #' counts valid placements; \code{perm_n_invalid} counts those excluded
 #' for undefined or nonpositive variance. Above either the placement limit
@@ -261,11 +272,11 @@ burdenTest <- function(mod,
   gw <- data.frame(key = gw_key, Z = gw_z, A1 = gw_a1, A2 = gw_a2, SE = gw_se,
                    chr = gw_chr, pos = gw_pos,
                    stringsAsFactors = FALSE)
-  # Ignore missing GWAS keys before checking for duplicates.
+  # Check duplicates only for usable keys in the model.
   gw_ok <- if (usePos)
     !is.na(gw$chr) & nzchar(trimws(gw$chr)) & is.finite(gw$pos)
   else !is.na(gw$key) & nzchar(gw$key)
-  gw <- gw[gw_ok, , drop = FALSE]
+  gw <- gw[gw_ok & gw$key %in% mw$key, , drop = FALSE]
   gw <- .dedup_keyed(gw, c("Z", "A1", "A2", "SE", "chr", "pos"), "sumStats")
 
   n_input <- nrow(mw)
@@ -295,6 +306,13 @@ burdenTest <- function(mod,
                   Z = gw_m$Z, A1 = gw_m$A1, A2 = gw_m$A2, SE = gw_m$SE,
                   stringsAsFactors = FALSE)
   rm(gw_m)
+  # Every model SNP can show which strand an LD or window coding uses, even
+  # if it is missing from the GWAS.
+  ref <- data.frame(key = mw$key, counted = mw$counted, other_m = mw$other_m,
+                    chr = .norm_chr(ifelse(is.na(mw$chr), gw$chr[j], mw$chr)),
+                    stringsAsFactors = FALSE)
+  ref$pos <- .group_positions(ref$chr, mw$pos, gw$pos[j])
+  unresolved <- character(0)
 
   ok <- is.finite(d$Weight)
   counts$n_invalid_weight <- sum(!ok); d <- d[ok, , drop = FALSE]
@@ -321,6 +339,7 @@ burdenTest <- function(mod,
                             .group_positions(chr_g, d$pos, d$pos_gwas))
     counts$n_palindromic_dropped <- sum(dp$drop)
     counts$n_palindromic_unresolved <- dp$unresolved
+    unresolved <- d$key[dp$open]
     d <- d[!dp$drop, , drop = FALSE]
     harm <- lapply(harm, function(x) x[!dp$drop])
     d$sign <- harm$sign
@@ -330,30 +349,37 @@ burdenTest <- function(mod,
     counts$n_complemented_swapped <- sum(harm$comp & harm$sign < 0)
   }
 
-  ld_obj <- .ld_extract(ld, ld_alleles, keep = d$key)
+  ld_obj <- .ld_extract(ld, ld_alleles)
   if (!is.null(ld_obj$alleles) && !has_mod_alleles) {
     stop("LD allele coding was supplied but the model lacks allele columns '",
          a1_mod, "'/'", a2_mod, "'; supply them, or pass LD already in model ",
          "coding without an allele map")
   }
-  in_ld <- d$key %in% rownames(ld_obj$R)
+  in_ld <- d$key %in% ld_obj$rows
   counts$n_not_in_ld <- sum(!in_ld); d <- d[in_ld, , drop = FALSE]
   sign_ld <- rep(1, nrow(d))
   if (nrow(d) > 0 && !is.null(ld_obj$alleles)) {
-    la <- ld_obj$alleles[match(d$key, ld_obj$alleles$SNP), , drop = FALSE]
-    sgn <- .allele_sign_to_counted(la$coded, la$other, d$counted, d$other_m)
-    bad <- is.na(la$SNP) | is.na(sgn)
+    la <- ld_obj$alleles[match(ref$key, ld_obj$alleles$SNP), , drop = FALSE]
+    chk <- .coding_check(palindromic, la$coded, la$other, ref)
+    i <- match(d$key, ref$key)
+    bad <- is.na(chk$sign[i])
+    pal_ld <- chk$drop[i]
     counts$n_ld_allele_mismatch <- sum(bad)
-    d <- d[!bad, , drop = FALSE]
-    sign_ld <- sgn[!bad]
+    counts$n_palindromic_dropped <- counts$n_palindromic_dropped + sum(pal_ld)
+    # Count each kept palindrome once, whichever source left it unresolved.
+    unresolved <- union(setdiff(unresolved, d$key[pal_ld]),
+                        d$key[chk$open[i]])
+    counts$n_palindromic_unresolved <- length(unresolved)
+    keep <- !bad & !pal_ld
+    d <- d[keep, , drop = FALSE]
+    sign_ld <- chk$sign[i][keep]
   }
 
   if (nrow(d) == 0L) {
     return(untestable("no_usable_snps: no model SNP survived allele, GWAS and LD matching"))
   }
 
-  R_used <- as.matrix(ld_obj$R[d$key, d$key, drop = FALSE])
-  storage.mode(R_used) <- "double"
+  R_used <- .ld_subset(ld_obj, d$key)
   if (any(sign_ld != 1)) R_used <- R_used * outer(sign_ld, sign_ld)
   if (!isSymmetric(R_used, tol = 1e-6)) {
     stop("LD matrix for the retained SNPs is not symmetric")
@@ -376,7 +402,7 @@ burdenTest <- function(mod,
   top_i <- which.max(abs(z))
 
   perm <- .burden_permutation(w = w, z = z, R = R_used, snp = d$key,
-                              counted = d$counted, other_m = d$other_m,
+                              ref = ref, palindromic = palindromic,
                               twas_z = twas_z,
                               p_val = p_val, alpha = alpha, nperms = nperms,
                               perm_method = perm_method, perm_seed = perm_seed,
@@ -440,7 +466,12 @@ burdenTest <- function(mod,
 #' @param model An isotwas_model or isotwas_result object.
 #' @param verbose Print progress for each transcript.
 #' @inheritParams burdenTest
-#' @return A data frame of transcript results and diagnostic columns.
+#' @return One row per transcript. Check \code{status} and \code{reason}
+#'   for errors or untestable transcripts.
+#' @details For models from \code{\link{compute_isotwas}}, match each
+#'   transcript's weight table to the training SNPs and add the counted
+#'   and other alleles. For large inputs, subset GWAS rows to the union
+#'   of model SNPs first. Supply the full training window separately.
 #'
 #' @export
 burdenTest_all <- function(model,
@@ -471,6 +502,7 @@ burdenTest_all <- function(model,
                            prealigned = FALSE,
                            perm_exact_max = 10000L) {
 
+  perm_method <- match.arg(perm_method)
   if (inherits(model, 'isotwas_result')) {
     transcripts <- model$best_models$transcripts
   } else if (inherits(model, 'isotwas_model')) {
@@ -496,12 +528,12 @@ burdenTest_all <- function(model,
                  prealigned = prealigned, perm_exact_max = perm_exact_max)
     }, error = function(e) {
       .burden_row(gene = gene, feature = tx_name, status = "error",
-                  reason = e$message, perm_method = match.arg(perm_method))
+                  reason = e$message, perm_method = perm_method)
     })
     if (is.character(result)) {
       result <- .burden_row(gene = gene, feature = tx_name,
                             status = "untestable", reason = result,
-                            perm_method = match.arg(perm_method))
+                            perm_method = perm_method)
     }
     results_list[[tx_name]] <- result
   }
