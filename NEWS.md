@@ -1,55 +1,22 @@
 # isotwas 2.0.0.9000
 
-* Directed-synthesis hardening of the burden and CV changes above:
-  `burdenTest()` reads GWAS columns by extraction (a literal `Z` column can
-  no longer shadow the requested one) and an explicit `Z` takes precedence
-  over `beta`/`se` as before; `a1`/`a2` default to `NULL` so omitting them
-  gives the missing-allele-metadata error; model SNP keys are validated
-  (missing/empty is an error) and duplicates must agree on coordinates as
-  well as alleles/statistics; swapped palindromes are counted as swapped;
-  `chr1`/`1` group together for the palindrome neighbour rule; LD inputs
-  are checked for squareness, finite values and usable SNP names (a sparse
-  `Matrix` panel is subset by name before densifying); `perm_seed` must be
-  an integer in `[0, 2^31 - 1]` and `perm_exact_max` is validated, with
-  exact enumeration additionally capped by placement-matrix size (larger
-  requests use Monte Carlo draws, reported as such). Internal seed helpers
-  now restore the caller's RNG state exactly on success and on error,
-  including leaving no `.Random.seed` when the caller had none, and the
-  untuned fitters record the effective `cv_mode`. Factor numeric columns
-  (Z, beta, SE, weights, R2, positions, window Z) are read through their
-  character labels, never factor level codes, and a legacy model table
-  carrying several features in one `burdenTest()` call is now an error
-  instead of silently pooling weights under the first feature's label.
-* `burdenTest()` harmonizes GWAS alleles to the model's counted allele by
-  comparing the whole allele pair. Complementary pairs (the same variant
-  reported from the other strand, as between GRCh37 and GRCh38 panels) are
-  now aligned instead of sign-flipped by effect-allele mismatch, which
-  previously corrupted mixed-sign burdens. Incompatible pairs are dropped,
-  palindromic (A/T, C/G) SNPs follow the nearest-complemented-neighbour
-  rule (options `"keep"`/`"drop"`), LD supplied with a SNP/coded/other map
-  is reoriented as `D R D`, and missing allele metadata is an error unless
-  `prealigned = TRUE`. Results keep the legacy columns and add counts by
-  drop reason, the retained weight coverage and permutation diagnostics;
-  untestable features return NA statistics with a `reason` instead of a
-  character message. Permutation P-values count ties.
-* `burdenTest()` gains an explicit full-window permutation null
-  (`perm_method = "window"` with a `window = list(snp, z, R)` training
-  window): weights are placed anywhere in the window and the LD variance
-  is recomputed for every placement. Named window inputs are validated
-  and reordered by SNP, the window's Z/LD at the model SNPs must agree
-  with the harmonized burden inputs after coding, and placements with
-  invalid variance are counted (`perm_n_invalid`) and excluded from the
-  denominator alongside tie counts (`perm_n_ge`, `perm_n_tie`). Missing,
-  incomplete or inconsistent windows report `permute.P = NA` with a
-  `perm_status`; the selected-SNP null remains the default and is never
-  substituted silently.
-* Every tuned fitter and `compute_isotwas()` take
-  `cv_mode = c("plain", "nested")`, with `"plain"` the new default: plain
-  reuses the tuning cross-validation's held-out predictions (the scores
-  earlier versions reported), while `"nested"` keeps the nested-CV scores
-  introduced for model comparison, at the cost of refitting each method
-  once per outer fold. Full-sample weights are unchanged by the mode; the
-  effective and requested modes are recorded on each result.
+* **CV default:** `compute_isotwas()` and the fitters now default to
+  `cv_mode = "plain"`. Set `"nested"` to retune inside outer folds.
+  Scores and model selection can change. Multivariate elastic net now
+  reports each transcript's P-value for its winning alpha.
+* **Allele alignment:** `burdenTest()` checks both alleles, recognizes
+  opposite strands and reorients LD when supplied with a coding map.
+  Provide GWAS and model alleles or explicitly confirm `prealigned = TRUE`.
+  The default palindrome rule uses nearby strand matches.
+* **Permutation tests:** `perm_method = "window"` places weights across
+  `window = list(snp, z, R)` and recomputes LD variance for each placement.
+  The default remains `"selected"`. Both tests count ties in the tail,
+  exclude invalid variances and support seeded Monte Carlo sampling.
+  An inconsistent window leaves `permute.P` missing; check `perm_status`.
+* **Input and output checks:** conflicting duplicate keys and mixed-feature
+  tables raise errors. Numeric factors use their labels. Explicit Z scores
+  take precedence over beta and SE. Results include filtering counts,
+  retained weight coverage and permutation diagnostics.
 
 ## Faster model training, same estimates
 

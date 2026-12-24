@@ -77,11 +77,8 @@ NULL
 #' @param X n x p matrix, as the method was given it
 #' @param Y n x q matrix, as the method fitted it
 #' @param train list, one vector of training-row indices per outer fold
-#' @param refit function(X, Y, folds, seed) that runs the method's tuning
-#'   and fitting on the given rows, with `folds` as its cross-validation
-#'   fold labels, and returns its p x q coefficient matrix on the columns of
-#'   that X, or list(coef, intercept) for a method whose own intercept is
-#'   not mean(Y) - mean(X) B. It is run inside .unnested().
+#' @param refit Function of X, Y, folds and seed returning a coefficient
+#'   matrix or list(coef, intercept) after tuning.
 #' @param seed seed of the inner folds
 #' @param par,n.cores run the outer folds in parallel
 #' @return n x q matrix of held-out predictions. Each fold's intercept is
@@ -139,8 +136,7 @@ NULL
         res <- .mclapply_seeded(seq_len(nfolds), run_fold,
                                 mc.cores = min(n.cores, nfolds), seed = seed)
     } else {
-        # Restore the caller's RNG state even when a fold refit errors (the
-        # run_fold fits draw folds from their own seeds).
+        # Restore the initial RNG state, including an absent seed.
         res <- .with_saved_rng(lapply(seq_len(nfolds), run_fold))
     }
     # mclapply returns a try-error for a fold that failed and NULL for a

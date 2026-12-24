@@ -49,29 +49,20 @@ compute_mrce(
 
 \item{n.cores}{int, number of cores for parallelization}
 
-\item{r2_method}{character, how the cross-validated R-squared is scored:
-"refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-calc.r2() and the other methods use, or "oos", the direct out-of-sample
-R-squared 1 - SS_res/SS_tot that this method used before.
-compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.
-The mean of this score across transcripts also chooses lambda.}
+\item{r2_method}{"refit" (default) uses adjusted R-squared from lm(obs ~
+pred); "oos" uses 1 - SS_res/SS_tot. Mean score selects lambda.}
 
 \item{floor_r2}{logical, clamp a negative R-squared to 0, as earlier
 versions did. Default FALSE.}
 
-\item{fold_cache}{list or NULL, the Omega-independent quantities from an
-internal helper, so that fits to several Omegas on the same X, Y, nfolds
-and seed compute them once. Leave NULL.}
+\item{fold_cache}{Internal cache shared across Omega candidates for the
+same data and folds. Leave NULL.}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.}
+\item{folds}{Optional training indices per fold (list) or one fold label
+(1 to K) per sample.}
 
-\item{cv_mode}{character, cross-validation scoring mode: "plain" (the
-default) reuses the held-out predictions of the tuning cross-validation
-itself; "nested" reruns the whole tuning procedure within each outer
-fold and scores those predictions. See Details.}
+\item{cv_mode}{"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.}
 }
 \value{
 an isotwas_model, with the lambda path in \code{lambda}, the chosen

@@ -11,10 +11,8 @@ get_best_isotwas(model_list, G, empty_r2 = -Inf)
 
 \item{G}{Number of transcripts}
 
-\item{empty_r2}{numeric, the score given to a model that selected no SNPs,
-or to a transcript absent from a model. With the default -Inf, a
-transcript for which every model is empty is labelled NA; earlier versions
-used 0.}
+\item{empty_r2}{Score for empty or missing models. With -Inf, transcripts
+with no usable model have no winner.}
 }
 \value{
 An isotwas_model with the best model per transcript

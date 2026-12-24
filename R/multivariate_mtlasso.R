@@ -10,12 +10,8 @@
 #'
 #' @param X matrix, design matrix of SNP dosages (n x p)
 #' @param Y matrix, matrix of isoform expression across columns (n x q)
-#' @param regularization character, type of multi-task regularization:
-#'   \itemize{
-#'     \item "L21": L2,1 norm (row sparsity) - same SNPs selected across isoforms
-#'     \item "Trace": trace norm (low-rank) - isoforms share latent structure (RMTL only)
-#'     \item "Lasso": standard lasso applied jointly (RMTL only)
-#'   }
+#' @param regularization Penalty: "L21" selects shared SNPs, "Trace" fits a
+#'   low-rank model, and "Lasso" fits a joint lasso.
 #' @param lambda numeric or NULL, regularization parameter. If NULL, selected by CV.
 #' @param lambda_seq numeric vector, sequence of lambda values to try in CV.
 #'   If NULL, automatically generates a sequence.
@@ -28,33 +24,21 @@
 #' @param seed int, random seed
 #' @param par logical, use parallel processing for CV folds
 #' @param n.cores int, number of cores for parallel processing
-#' @param backend character, implementation to use:
-#'   \itemize{
-#'     \item "fast": Custom fast implementation optimized for shared X (default)
-#'     \item "rmtl": Use RMTL package (slower, but supports Trace/Lasso regularization)
-#'   }
+#' @param backend Use "fast" for L21 (default). Trace and Lasso require
+#'   "rmtl".
 #'
-#' @param r2_method character, how the cross-validated R-squared is scored:
-#'   "refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-#'   calc.r2() and the other methods use, or "oos", the direct out-of-sample
-#'   R-squared 1 - SS_res/SS_tot that this method used before.
-#'   compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.
+#' @param r2_method "refit" (default) uses adjusted R-squared from lm(obs ~
+#'   pred); "oos" uses 1 - SS_res/SS_tot.
 #' @param floor_r2 logical, clamp a negative R-squared to 0, as earlier
 #'   versions did. Default FALSE.
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#'   The fast backend uses them both to choose lambda and to score R2; the
-#'   rmtl backend draws its own.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample. The rmtl backend draws its own.
 #' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses lambda by cross-validation within its own training
 #'   samples, and predicts its held-out samples with that fit. The weights are
 #'   the fit to all samples.
-#' @param cv_mode character, cross-validation scoring mode: "plain" (the
-#'   default) reuses the held-out predictions of the tuning cross-validation
-#'   itself; "nested" reruns the whole tuning procedure within each outer
-#'   fold and scores those predictions. See Details.
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
 #' @return isotwas_model object containing:
 #'   \itemize{
 #'     \item transcripts: list of transcript_model objects with weights, R2,
@@ -640,10 +624,8 @@ multivariate_mtlasso <- function(X,
 #' @param par logical, use parallel processing for CV folds
 #' @param n.cores int, number of cores for parallel processing
 #'
-#' @param cv_mode character, cross-validation scoring mode: "plain" (the
-#'   default) reuses the held-out predictions of the tuning cross-validation
-#'   itself; "nested" reruns the whole tuning procedure within each outer
-#'   fold and scores those predictions. See Details.
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
 #' @return isotwas_model object with best regularization
 #'
 #' @export

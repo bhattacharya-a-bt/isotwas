@@ -15,16 +15,10 @@
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param seed int, random seed
 #' @param nfolds.int int, folds for joinet's inner cross-validation.
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#'   They are the external folds; the inner folds are drawn within them.
-#' @param cv_mode character, accepted for interface consistency ("plain"
-#'   default or "nested"). The external cross-validation already refits
-#'   the whole joinet procedure, tuning included, on each external
-#'   training set, so its predictions are outer-fold scores in either mode
-#'   and no extra nesting level is applied.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample. Sets external folds only.
+#' @param cv_mode "plain" (default) and "nested" both refit and tune joinet
+#'   inside each external training fold.
 #'
 #' @details
 #' joinet is the most expensive method at moderate transcript counts, and most
@@ -116,8 +110,6 @@ multivariate_joinet <- function(X,
   )
 
   result$nested_cv <- FALSE
-  # Record the effective mode (the recursion guard wins), as the tuned
-  # fitters do; these scores are the same in either mode.
   result$cv_mode <- if (.cv_nested(cv_mode)) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 

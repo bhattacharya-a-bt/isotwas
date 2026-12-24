@@ -43,15 +43,11 @@ univariate_susie(
 
 \item{seed}{int, random seed}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.}
+\item{folds}{Optional training indices per fold (list) or one fold label
+(1 to K) per sample.}
 
-\item{cv_mode}{character, accepted for interface consistency with the
-tuned fitters ("plain" default or "nested"). SuSiE refits within each
-fold and tunes nothing across folds, so its cross-validated
-predictions are the same in either mode.}
+\item{cv_mode}{"plain" (default) and "nested" give the same scores. SuSiE
+tunes nothing across folds.}
 }
 \value{
 data frame of elastic net, lasso, and LMM based predictions

@@ -15,20 +15,15 @@
 #' @param n.cores int, number of parallel cores
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param seed int, random seed
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#'   Every transcript then uses these folds.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
 #' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses each transcript's lambda by cross-validation within its
 #'   own training samples, and predicts its held-out samples with that fit. The
 #'   weights are the fit to all samples. This applies to the gaussian family;
 #'   other families are scored by the cross-validation that tuned them.
-#' @param cv_mode character, cross-validation scoring mode: "plain" (the
-#'   default) reuses the held-out predictions of the tuning cross-validation
-#'   itself; "nested" reruns the whole tuning procedure within each outer
-#'   fold and scores those predictions. See Details.
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
 #'
 #' @return data frame of elastic net, lasso, and LMM based predictions
 #'

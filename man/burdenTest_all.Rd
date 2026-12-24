@@ -2,7 +2,7 @@
 % Please edit documentation in R/burdenTest.R
 \name{burdenTest_all}
 \alias{burdenTest_all}
-\title{Run burden test on all transcripts in an isotwas_model}
+\title{Test all transcripts for association with a trait}
 \usage{
 burdenTest_all(
   model,
@@ -35,99 +35,64 @@ burdenTest_all(
 )
 }
 \arguments{
-\item{model}{An isotwas_model or isotwas_result object}
+\item{model}{An isotwas_model or isotwas_result object.}
 
-\item{ld}{matrix, ld reference matrix with SNP names as row/colnames}
+\item{ld}{SNP-named LD matrix in model coding, or \code{list(R, alleles)}
+with a coding map. See Details.}
 
-\item{gene}{character, gene name}
+\item{gene}{Gene name for the output.}
 
-\item{sumStats}{data frame, GWAS summary statistics}
+\item{sumStats}{Data frame of GWAS summary statistics.}
 
-\item{chr}{character, colnames in sumStats that keeps the chromosome}
+\item{chr, pos}{GWAS chromosome and position column names.}
 
-\item{pos}{character, colnames in sumStats that keeps the position}
+\item{a1, a2}{GWAS effect and other allele column names, respectively.}
 
-\item{a1}{character, colnames in sumStats that keeps the ALT allele}
+\item{snpName}{GWAS SNP identifier column name.}
 
-\item{a2}{character, colnames in sumStats that keeps the REF allele}
+\item{Z}{GWAS Z-score column name. Takes precedence over beta and se.}
 
-\item{snpName}{character, colnames in sumStats that keeps the SNP id}
+\item{beta, se}{GWAS effect and standard error column names when Z is NULL.}
 
-\item{Z}{character, colnames in sumStats that keeps the Z score}
+\item{R2cutoff}{Minimum predictive R-squared (exclusive).}
 
-\item{beta}{character, colnames in sumStats that keeps the effect size.
-Used only when \code{Z} is NULL.}
+\item{alpha}{Burden P-value threshold for running permutations.}
 
-\item{se}{character, colnames in sumStats that keeps the standard error.
-Used only when \code{Z} is NULL; an explicit \code{Z} takes precedence
-and \code{beta}/\code{se} are then ignored.}
+\item{nperms}{Number of Monte Carlo draws.}
 
-\item{R2cutoff}{numeric, predictive R2 cutoff}
+\item{usePos}{Match by chromosome and position. Requires a common build
+and identical chromosome labels across inputs.}
 
-\item{alpha}{numeric, P-value threshold for permutation testing}
+\item{verbose}{Print progress for each transcript.}
 
-\item{nperms}{numeric, number of permutations}
+\item{a1_mod, a2_mod}{Model counted and other allele column names.}
 
-\item{usePos}{logical, use SNP positions vs. SNP ids}
+\item{featureName}{Model column identifying the transcript.}
 
-\item{verbose}{logical, print progress}
+\item{perm_method}{Shuffle weights among retained SNPs (\code{"selected"},
+default) or across the full training window (\code{"window"}).}
 
-\item{a1_mod}{character, colnames in model that keeps the counted allele}
+\item{perm_seed}{Optional integer seed for reproducible Monte Carlo draws.}
 
-\item{a2_mod}{character, colnames in model that keeps the other allele}
+\item{window}{For window tests, \code{list(snp, z, R)} with all training
+SNP IDs, GWAS Z scores and LD. See Details for coding.}
 
-\item{featureName}{character, colname in model that keeps the feature name}
+\item{ld_alleles}{Optional data frame with SNP, coded and other columns
+describing the alleles of a bare LD matrix.}
 
-\item{perm_method}{character, permutation null: \code{"selected"} (the
-default; weights reorder among the model's own SNPs) or
-\code{"window"} (weights are placed on SNPs of a full training window;
-see \code{window}). The window method never falls back to
-\code{"selected"}: unavailable or incomplete windows give
-\code{permute.P = NA} with an explicit \code{perm_status}.}
+\item{palindromic}{How to handle A/T and C/G SNPs: \code{"nearest"}
+(default), \code{"keep"} or \code{"drop"}.}
 
-\item{perm_seed}{integer or NULL, seed for random permutation draws, a
-single integer in \code{[0, 2147483647]}. NULL draws from the current
-RNG state (which is left advanced); a given seed leaves the caller's
-RNG state unchanged.}
+\item{prealigned}{Set TRUE only if GWAS Z scores already count the model
+allele. Skips GWAS allele checks and sign changes.}
 
-\item{window}{for \code{perm_method = "window"}: a list with \code{snp},
-\code{z} and \code{R} giving the window SNPs, their GWAS Z scores and
-the window LD matrix (NxN). Named inputs are validated and reordered
-to \code{snp}: a named \code{z} (names = SNP ids), and each named axis
-of \code{R}, must name exactly the window SNPs; an unnamed axis of
-\code{R} is taken to be in \code{snp} order. If \code{snp} is absent
-it is derived from the names of \code{z} or of \code{R}. \code{z} and
-\code{R} must be aligned to a common coded allele per SNP; supply
-\code{coded} and \code{other} (or \code{alleles}) to have the weights
-reoriented to that coding (complement-strand letters are read as the
-same physical allele; a coding of the other allele flips the sign),
-otherwise the window is taken as already aligned to the model's
-counted allele. The window's Z scores and LD at the retained model
-SNPs must agree with the harmonized GWAS Z and the \code{ld} matrix
-after coding (tolerance \code{1e-6} relative); disagreement gives
-\code{perm_status = "window_inconsistent_overlap"} and no permutation.
-Every retained model SNP must be present in the window.}
-
-\item{ld_alleles}{data.frame or NULL, SNP/coded/other map for a bare
-matrix \code{ld} (see \code{ld}).}
-
-\item{palindromic}{character, handling of A/T and C/G SNPs: \code{"nearest"}
-(default), \code{"keep"} or \code{"drop"}; see Details.}
-
-\item{prealigned}{logical, TRUE asserts the GWAS Z scores already count
-the model's counted allele, so allele columns may be absent and no
-sign flips are applied. Default FALSE: missing allele metadata is an
-error.}
-
-\item{perm_exact_max}{numeric, exact enumeration is used when the number
-of placements/permutations is at most this and the placement matrix
-stays below 1e7 entries; larger requests use Monte Carlo draws instead
-(reported as \code{"random"}/\code{"window_random"}).}
+\item{perm_exact_max}{Maximum ordered placements to enumerate exactly,
+subject to the memory limit below.}
 }
 \value{
-data.frame with burden test results for all transcripts
+A data frame of transcript results and diagnostic columns.
 }
 \description{
-Convenience function to run burdenTest on all transcripts in an
-isotwas_model or isotwas_result object.
+Run \code{\link{burdenTest}} for each transcript with the same GWAS
+and LD inputs. See that function for allele and window requirements.
 }

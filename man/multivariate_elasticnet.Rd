@@ -43,16 +43,11 @@ multivariate_elasticnet(
 
 \item{seed}{int, random seed}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.
-All three alphas then use these folds.}
+\item{folds}{Optional training indices per fold (list) or one fold label
+(1 to K) per sample.}
 
-\item{cv_mode}{character, cross-validation scoring mode: "plain" (the
-default) reuses the held-out predictions of the tuning cross-validation
-itself; "nested" reruns the whole tuning procedure within each outer
-fold and scores those predictions. See Details.}
+\item{cv_mode}{"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.}
 }
 \value{
 data frame of elastic net, lasso, and LMM based predictions

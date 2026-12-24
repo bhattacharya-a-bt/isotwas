@@ -234,10 +234,8 @@ get_best <- function(list_mods, G = G, empty_r2 = -Inf){
 #'
 #' @param model_list List of isotwas_model objects
 #' @param G Number of transcripts
-#' @param empty_r2 numeric, the score given to a model that selected no SNPs,
-#'   or to a transcript absent from a model. With the default -Inf, a
-#'   transcript for which every model is empty is labelled NA; earlier versions
-#'   used 0.
+#' @param empty_r2 Score for empty or missing models. With -Inf, transcripts
+#'   with no usable model have no winner.
 #'
 #' @return An isotwas_model with the best model per transcript
 get_best_isotwas <- function(model_list, G, empty_r2 = -Inf) {
@@ -369,9 +367,8 @@ cluster_weight = function(x){
 
 #' Normalise user- or compute_isotwas-supplied folds
 #'
-#' @param folds NULL; a list with one vector of training-row indices per
-#'   fold (as caret::createFolds(returnTrain = TRUE) gives); a vector of fold
-#'   labels 1..K, one per row; or an isotwas_folds object
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample. Also accepts an isotwas_folds object.
 #' @param n number of rows
 #' @return NULL, or an isotwas_folds list(train, foldid, nfolds): train as
 #'   given (or which(foldid != k)), foldid[i] the fold row i is held out in

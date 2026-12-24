@@ -25,9 +25,7 @@ NULL
   lgamma(N + 1) - lgamma(N - k + 1)
 }
 
-# Exact enumeration only when the placement count is within perm_exact_max
-# and the placement matrix stays small (k * placements entries); larger
-# requests fall back to Monte Carlo draws, reported as "random".
+# Limit the index matrix as well as the number of placements.
 .exact_feasible <- function(N, k, perm_exact_max) {
   lp <- .log_placements(N, k)
   is.finite(lp) && lp <= log(perm_exact_max) && k * exp(lp) <= 1e7
@@ -59,9 +57,7 @@ NULL
   })
 }
 
-# Count placements at/above the observed statistic, ties with it (within
-# the same relative tolerance), and placements excluded for invalid
-# variance (non-finite or non-positive quad form in .placement_stats).
+# Count ties in the tail and exclude undefined statistics.
 .perm_count_stats <- function(tp, t_ref) {
   valid <- is.finite(tp)
   a <- abs(tp[valid]); thr <- abs(t_ref)
@@ -242,9 +238,7 @@ NULL
   if (anyNA(obs)) { out$status <- "window_missing_model_snp"; return(out) }
   out$window_n <- as.integer(length(win$snp))
 
-  # Weights reoriented to the window coding, and the window's overlap SNPs
-  # reoriented back to the model's counted allele for the consistency check
-  # against the harmonized burden inputs.
+  # Compare overlap in model coding; permute weights in window coding.
   if (!is.null(win$coded)) {
     sgn <- .allele_sign_to_counted(win$coded[obs], win$other[obs],
                                    counted[nz], other_m[nz])

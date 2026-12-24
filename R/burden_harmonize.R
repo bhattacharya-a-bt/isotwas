@@ -7,10 +7,7 @@
 #' @noRd
 NULL
 
-# Numeric coercion through character for factors: as.numeric(factor(...))
-# uses level codes (1, 2, ...), which would silently corrupt e.g. a factor
-# Z/weight/position column from a table read with stringsAsFactors. Names
-# are preserved (window Z reordering matches on them afterwards).
+# Read factor labels, preserving names for window alignment.
 .as_numeric <- function(x) {
   if (is.factor(x)) x <- as.character(x)
   suppressWarnings(as.numeric(x))
@@ -22,10 +19,7 @@ NULL
   if (length(hit)) hit[1] else NULL
 }
 
-# SNP keys from already-extracted id/chr/pos vectors. Under usePos the
-# chromosome label is used verbatim (trimmed only), so model, GWAS and LD
-# names must agree on it exactly; chr-prefix differences still group
-# together for the palindrome rule via .norm_chr().
+# Only palindrome grouping ignores the chr prefix.
 .burden_keys <- function(chr_v, pos_v, snp_v, usePos, label) {
   if (usePos) {
     if (is.null(chr_v) || is.null(pos_v)) {
@@ -82,13 +76,7 @@ NULL
 }
 .is_pal_pair <- function(a, b) .pair_key(a, b) %in% c("AT", "CG")
 
-# Sign of a coded allele relative to the model's counted allele, comparing
-# physical alleles: +1 if coded counts the counted allele, -1 if it counts
-# the other allele, NA if the pair matches neither the model pair nor its
-# complement. Complement-strand letters (e.g. coded G/other A for a T/C
-# model) are the same physical alleles read from the other strand, so they
-# sign by the complemented letters, not by the letters as written.
-# Palindromic pairs match both ways; they sign by letter (unresolvable).
+# Complement first, then sign by counted allele. For palindromes use letters.
 .allele_sign_to_counted <- function(coded, other, counted, other_m) {
   valid <- function(a) !is.na(a) & a %in% c("A", "C", "G", "T")
   ok <- valid(coded) & valid(other) & valid(counted) & valid(other_m) &
@@ -177,9 +165,7 @@ NULL
     alleles <- .norm_ld_alleles(ld_alleles)
     R <- ld
   }
-  # A sparse Matrix panel is subset to the candidate SNPs before it is
-  # densified, so a genome-wide panel never materializes in full. Each axis
-  # is matched by name, so independently permuted axes stay aligned.
+  # Subset both axes by name before densifying a sparse LD panel.
   if (inherits(R, "Matrix") && !is.null(keep) &&
       !is.null(rownames(R)) && !is.null(colnames(R))) {
     dimnames(R) <- list(trimws(rownames(R)), trimws(colnames(R)))

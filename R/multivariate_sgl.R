@@ -20,26 +20,19 @@
 #' @param seed int, random seed
 #' @param par logical, use parallel processing for CV folds
 #' @param n.cores int, number of cores for parallel processing
-#' @param r2_method character, how the cross-validated R-squared is scored:
-#'   "refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-#'   calc.r2() and the other methods use, or "oos", the direct out-of-sample
-#'   R-squared 1 - SS_res/SS_tot that this method used before.
-#'   compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.
+#' @param r2_method "refit" (default) uses adjusted R-squared from lm(obs ~
+#'   pred); "oos" uses 1 - SS_res/SS_tot.
 #' @param floor_r2 logical, clamp a negative R-squared to 0, as earlier
 #'   versions did. Default FALSE.
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
 #' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses the penalty by cross-validation within its own training
 #'   samples, and predicts its held-out samples with that fit. The weights are
 #'   the fit to all samples.
 #'
-#' @param cv_mode character, cross-validation scoring mode: "plain" (the
-#'   default) reuses the held-out predictions of the tuning cross-validation
-#'   itself; "nested" reruns the whole tuning procedure within each outer
-#'   fold and scores those predictions. See Details.
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
 #' @return isotwas_model object
 #'
 #' @export
@@ -380,10 +373,8 @@ multivariate_sgl <- function(X,
 #' @param par logical, use parallel processing for CV folds
 #' @param n.cores int, number of cores for parallel processing
 #'
-#' @param cv_mode character, cross-validation scoring mode: "plain" (the
-#'   default) reuses the held-out predictions of the tuning cross-validation
-#'   itself; "nested" reruns the whole tuning procedure within each outer
-#'   fold and scores those predictions. See Details.
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
 #' @return isotwas_model object with best alpha and lambda
 #'
 #' @export

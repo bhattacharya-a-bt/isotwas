@@ -33,10 +33,8 @@ multivariate_mtlasso_cv(
 
 \item{n.cores}{int, number of cores for parallel processing}
 
-\item{cv_mode}{character, cross-validation scoring mode: "plain" (the
-default) reuses the held-out predictions of the tuning cross-validation
-itself; "nested" reruns the whole tuning procedure within each outer
-fold and scores those predictions. See Details.}
+\item{cv_mode}{"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.}
 }
 \value{
 isotwas_model object with best regularization

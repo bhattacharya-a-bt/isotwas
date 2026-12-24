@@ -32,9 +32,8 @@ multivariate_graph_reg(
 
 \item{Y}{matrix, matrix of isoform expression across columns (n x q)}
 
-\item{similarity_matrix}{matrix, q x q symmetric matrix of pairwise isoform
-similarities (e.g., Jaccard index of shared exons). Values should be >= 0.
-If NULL, uses identity (no graph regularization, equivalent to lasso).}
+\item{similarity_matrix}{Symmetric nonnegative isoform similarity matrix.
+NULL uses the identity (no graph penalty).}
 
 \item{lambda1}{numeric or NULL, L1 penalty parameter. If NULL, selected by CV.}
 
@@ -63,24 +62,17 @@ If NULL, auto-generated.}
 
 \item{n.cores}{int, number of cores for parallel processing. Default NULL (auto-detect).}
 
-\item{r2_method}{character, how the cross-validated R-squared is scored:
-"refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-calc.r2() and the other methods use, or "oos", the direct out-of-sample
-R-squared 1 - SS_res/SS_tot that this method used before.
-compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.}
+\item{r2_method}{"refit" (default) uses adjusted R-squared from lm(obs ~
+pred); "oos" uses 1 - SS_res/SS_tot.}
 
 \item{floor_r2}{logical, clamp a negative R-squared to 0, as earlier
 versions did. Default FALSE.}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.}
+\item{folds}{Optional training indices per fold (list) or one fold label
+(1 to K) per sample.}
 
-\item{cv_mode}{character, cross-validation scoring mode: "plain" (the
-default) reuses the held-out predictions of the tuning cross-validation
-itself; "nested" reruns the whole tuning procedure within each outer
-fold and scores those predictions. See Details.}
+\item{cv_mode}{"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.}
 }
 \value{
 isotwas_model object containing:

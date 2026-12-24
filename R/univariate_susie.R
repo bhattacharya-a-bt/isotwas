@@ -14,14 +14,10 @@
 #' @param n.cores int, number of parallel cores
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param seed int, random seed
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#' @param cv_mode character, accepted for interface consistency with the
-#'   tuned fitters ("plain" default or "nested"). SuSiE refits within each
-#'   fold and tunes nothing across folds, so its cross-validated
-#'   predictions are the same in either mode.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
+#' @param cv_mode "plain" (default) and "nested" give the same scores. SuSiE
+#'   tunes nothing across folds.
 #'
 #' @return data frame of elastic net, lasso, and LMM based predictions
 #'
@@ -126,8 +122,6 @@ univariate_susie <- function(X,
     )
 
     result$nested_cv <- FALSE
-    # Record the effective mode (the recursion guard wins), as the tuned
-    # fitters do; these scores are the same in either mode.
     result$cv_mode <- if (.cv_nested(cv_mode)) "nested" else "plain"
     result <- .drop_null_fits(result, Y)
 

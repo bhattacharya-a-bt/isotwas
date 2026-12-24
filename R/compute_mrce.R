@@ -14,31 +14,22 @@
 #' @param nlambda int, number of lambda value for parameter selection
 #' @param parallel logical, whether to parallelize CV folds
 #' @param n.cores int, number of cores for parallelization
-#' @param r2_method character, how the cross-validated R-squared is scored:
-#'   "refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-#'   calc.r2() and the other methods use, or "oos", the direct out-of-sample
-#'   R-squared 1 - SS_res/SS_tot that this method used before.
-#'   compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.
-#'   The mean of this score across transcripts also chooses lambda.
+#' @param r2_method "refit" (default) uses adjusted R-squared from lm(obs ~
+#'   pred); "oos" uses 1 - SS_res/SS_tot. Mean score selects lambda.
 #' @param floor_r2 logical, clamp a negative R-squared to 0, as earlier
 #'   versions did. Default FALSE.
-#' @param fold_cache list or NULL, the Omega-independent quantities from an
-#'   internal helper, so that fits to several Omegas on the same X, Y, nfolds
-#'   and seed compute them once. Leave NULL.
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
+#' @param fold_cache Internal cache shared across Omega candidates for the
+#'   same data and folds. Leave NULL.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
 #' @details With \code{cv_mode = "nested"} the cross-validated R-squared comes from nested cross-validation:
 #'   each fold chooses lambda by cross-validation within its own training
 #'   samples, and predicts its held-out samples with that fit. The weights are
 #'   the fit to all samples. Omega is taken as given; compute_isotwas() chooses
 #'   lambda and Omega together this way.
 #'
-#' @param cv_mode character, cross-validation scoring mode: "plain" (the
-#'   default) reuses the held-out predictions of the tuning cross-validation
-#'   itself; "nested" reruns the whole tuning procedure within each outer
-#'   fold and scores those predictions. See Details.
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
 #' @return an isotwas_model, with the lambda path in \code{lambda}, the chosen
 #'   value in \code{best_lambda}, and in \code{cv_r2} the cross-validated
 #'   R-squared of each transcript (rows) at each lambda (columns), whose column
