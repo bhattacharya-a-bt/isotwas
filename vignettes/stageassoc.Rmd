@@ -184,7 +184,7 @@ Each row reports an association, filtering counts, retained squared weight fract
 
 ## Stage-wise hypothesis test
 
-`isoTWAS` employs a two-step testing framework. First, we control from false discovery rate (FDR) across gene families, using either Benjamini-Hochberg FDR control (recommended) or Bonferroni. Next, for genes that pass FDR control (adjusted P-values for the genes are lower than our defined significance threshold), we drop down to the isoform level and run family-wise error rate (FWER) control using Shaffer's modified sequentially rejective Bonferroni procedure. Here, we are controlling both the FDR (`alpha1`) and FWER (`alpha2`) to 0.05.
+First, screen genes using Benjamini–Hochberg false discovery rate control at `alpha1 = 0.05`. For the `R` genes passing the screen out of `G` tested, use `alpha2 = R * alpha1 / G` for transcript confirmation with Shaffer's modified sequentially rejective Bonferroni procedure.
 
 Let's run the first stage now: gene-level FDR control.
 
@@ -207,9 +207,7 @@ alpha2 = (R*alpha1)/G
 print(gene)
 ```
 
-We see that, on the gene-level, all 3 genes pass FDR control. That is, we see that the adjusted screening P-value is less than 0.05 for all 3 genes. Now, we have to drop down to the isoform level for all 3 genes.
-
-Let's run the second stage: isoform-level FWER control for these gene families.
+All three example genes pass the screen. Next, test their transcripts.
 
 ```{r stage2}
 gene = gene[order(gene$Screen.P),]
@@ -239,7 +237,7 @@ The last table applies the gene screen, transcript confirmation and an additiona
 
 ## Fine-mapping overlapping and trait-associated isoforms
 
-Since these two isoforms overlap and likely share LD-linked SNPs that predict each isoform, we can't be sure which of the three isoforms are likely to be carrying the trait association signal. In short, we account of the correlations between the genetically-predicted portions of the expression of these isoforms, enumerate the possible causal configurations, and use a Bayesian approach to generate a posterior inclusion probability (PIP) for each isoform. These PIPs can be used to generate a 90% credible set of isoforms that best explain the trait association at the locus. See [Mancuso et al's manuscript](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6619422/) about gene-level fine-mapping for more of the intuition and mathematical details.
+Overlapping transcript models can share correlated SNPs. We account for correlation between their predicted expression levels, enumerate causal configurations and estimate a posterior inclusion probability (PIP) for each transcript. The PIPs define a 90% credible set. See [Mancuso et al.](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6619422/) for the gene-level method.
 
 For fine-mapping, you no longer need the GWAS summary statistics. You will need:
 
@@ -366,7 +364,7 @@ for (i in 1:nrow(model.df)){
 head(model.df)
 ```
 
-This step generates a data frame in `model.df` that includes all SNPs in both isoTWAS models at the locus and their effect (non-zero or otherwise) on each isoforms we are fine-mapping at the locus.
+`model.df` has one row per SNP and a weight column for each transcript. A zero means the transcript model does not use that SNP.
 
 Now, we obtain our LD matrix for the SNPs in `model.df$SNP`
 
