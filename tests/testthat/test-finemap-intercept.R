@@ -1,0 +1,76 @@
+# compute_finemap_regress's held-out predictions carry their own fold's
+# intercept, so the scores do not depend on how genotypes are coded.
+
+finemap_reps <- function(X, Y, R = 3) {
+    ids <- sprintf("S%03d", seq_len(nrow(Y)))
+    rownames(X) <- rownames(Y) <- ids
+    noise <- withr::with_seed(9, matrix(stats::rnorm(R * length(Y), sd = .1),
+                                        R * nrow(Y)))
+    list(X = X, Y = Y, R = R, id = factor(rep(ids, R)),
+         Y.rep = do.call(rbind, replicate(R, Y, simplify = FALSE)) + noise)
+}
+
+finemap_cv <- function(X, Y) {
+    d <- finemap_reps(X, Y)
+    m <- withr::with_preserve_seed(
+        compute_finemap_regress(X = d$X, Y = d$Y, Y.rep = d$Y.rep, R = d$R,
+                                id = d$id, nfolds = 5, seed = 1))
+    list(pred = sapply(m, function(t) t$Pred),
+         r2 = sapply(m, function(t) unlist(t$R2)))
+}
+
+test_that("compute_finemap_regress predictions include each fold's intercept", {
+    skip_if_not_installed("susieR")
+    skip_if_not_installed("estimatr")
+
+    d <- withr::with_seed(63, mk_xy(n = 120, p = 20, q = 2, h2 = 0.5))
+    Y <- d$Y + 7
+    got <- finemap_cv(d$X, Y)
+
+    r <- finemap_reps(d$X, Y)
+    folds <- withr::with_seed(1, caret::createFolds(seq_len(nrow(Y)), k = 5,
+                                                    returnTrain = TRUE))
+    ref <- matrix(NA_real_, nrow(Y), ncol(Y))
+    for (tr in folds) {
+        keep <- r$id %in% rownames(r$Y)[tr]
+        B <- finemap_regress(X = r$X[tr, ], Y = r$Y[tr, ],
+                             Y.rep = r$Y.rep[keep, ], R = r$R,
+                             id = droplevels(r$id[keep]))$Coef
+        ref[-tr, ] <- cbind(1, r$X[-tr, rownames(B)[-1]]) %*% B
+    }
+    expect_equal(got$pred, ref, tolerance = 1e-8, ignore_attr = TRUE)
+})
+
+test_that("compute_finemap_regress scores do not depend on genotype coding", {
+    skip_if_not_installed("susieR")
+    skip_if_not_installed("estimatr")
+
+    d <- withr::with_seed(63, mk_xy(n = 120, p = 20, q = 2, h2 = 0.5))
+    a <- finemap_cv(d$X, d$Y)
+    X2 <- d$X + 10                                # shifted dosages
+    X3 <- d$X; X3[, 1:10] <- 2 - X3[, 1:10]       # other allele counted
+    for (X in list(X2, X3)) {
+        b <- finemap_cv(X, d$Y)
+        expect_equal(b$pred, a$pred, tolerance = 1e-6)
+        expect_equal(b$r2, a$r2, tolerance = 1e-6)
+    }
+})
+
+test_that("a collinear SNP does not zero compute_finemap_regress's fold", {
+    skip_if_not_installed("susieR")
+    skip_if_not_installed("estimatr")
+
+    d <- withr::with_seed(63, mk_xy(n = 120, p = 20, q = 2, h2 = 0.5))
+    X <- cbind(d$X, d$X)                          # every SNP has a perfect proxy
+    colnames(X) <- paste0("rs", seq_len(ncol(X)))
+    r <- finemap_reps(X, d$Y)
+    full <- finemap_regress(X = r$X, Y = r$Y, Y.rep = r$Y.rep, R = r$R,
+                            id = r$id)
+    expect_true(anyNA(full$Coef))                 # the case under test
+
+    a <- finemap_cv(X, d$Y)
+    b <- finemap_cv(X, d$Y + 100)
+    expect_false(any(a$pred == 0))
+    expect_equal(b$pred, a$pred + 100, tolerance = 1e-6)
+    expect_equal(b$r2, a$r2, tolerance = 1e-6)
+})

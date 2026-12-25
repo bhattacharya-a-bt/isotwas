@@ -135,6 +135,17 @@ genes).
 
 ## Changes to fitted models
 
+* `univariate_susie()`'s cross-validated predictions now include each fold's
+  intercept. **This changes its cross-validated R-squared and p-values, and so
+  which method `compute_isotwas()` selects.** Without it the scores depended on
+  which allele was counted. SuSiE's weights do not change.
+
+* `compute_finemap_regress()`'s cross-validated predictions also include each
+  fold's intercept, which changes its R-squared and p-values in the same way.
+  A SNP that the regression drops as collinear now counts as a zero effect in
+  that fold; before, it set the whole fold's predictions to 0. The model fitted
+  to all samples does not change.
+
 * Set `cv_mode = "nested"` to score tuned methods on outer folds.
   **This can change cross-validated R-squared, P-values and the method
   selected for each transcript.** Each method still estimates weights

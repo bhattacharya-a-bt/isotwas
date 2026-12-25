@@ -79,9 +79,11 @@ univariate_susie <- function(X,
         # susieR::susie(X.tr, Y.tr[, i], estimate_residual_variance = TRUE,
         # estimate_prior_variance = FALSE, scaled_prior_variance = 0.1) for
         # every transcript, sharing the work on X.tr (see .susie_fit)
-        B.cur = .susie_coef(X.tr, Y.tr,
-                            XtX = if (!is.null(XtX)) XtX - crossprod(X.test))
-        pred[-train.folds[[tr]],] = X.test %*% B.cur
+        fit.cur = .susie_coef(X.tr, Y.tr,
+                              XtX = if (!is.null(XtX)) XtX - crossprod(X.test),
+                              intercept = TRUE)
+        pred[-train.folds[[tr]],] = sweep(X.test %*% fit.cur$beta, 2,
+                                          fit.cur$intercept, "+")
 
     }
 
