@@ -74,3 +74,28 @@ test_that("a collinear SNP does not zero compute_finemap_regress's fold", {
     expect_equal(b$pred, a$pred + 100, tolerance = 1e-6)
     expect_equal(b$r2, a$r2, tolerance = 1e-6)
 })
+
+test_that("compute_finemap_regress accepts SNP names such as 1:123:A:G", {
+    skip_if_not_installed("susieR")
+    skip_if_not_installed("estimatr")
+
+    d <- withr::with_seed(63, mk_xy(n = 120, p = 20, q = 2, h2 = 0.5))
+    X <- d$X
+    colnames(X) <- paste0("1:", seq_len(20), ":A:G")
+    fit <- function(X) {
+        r <- finemap_reps(X, d$Y)
+        compute_finemap_regress(X = r$X, Y = r$Y, Y.rep = r$Y.rep, R = r$R,
+                                id = r$id, nfolds = 5, seed = 1)
+    }
+    a <- fit(d$X)
+    b <- fit(X)
+    for (g in seq_along(a)) {
+        expect_equal(b[[g]]$Pred, a[[g]]$Pred, tolerance = 1e-10)
+        expect_equal(b[[g]]$Model$Weight, a[[g]]$Model$Weight,
+                     tolerance = 1e-10)
+        expect_equal(b[[g]]$Model$SE, a[[g]]$Model$SE, tolerance = 1e-10)
+        snps <- b[[g]]$Model$SNP[-1]
+        expect_identical(snps, colnames(X)[match(a[[g]]$Model$SNP[-1],
+                                                 colnames(d$X))])
+    }
+})

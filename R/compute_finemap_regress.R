@@ -62,8 +62,6 @@ compute_finemap_regress <- function(X,
         Y.tr = Y[train.folds[[tr]],]
         X.tr = X[train.folds[[tr]],]
         X.test = X[-train.folds[[tr]],]
-        colnames(X.test) = sapply(colnames(X.test),
-                                  function(x) paste0('`',x,'`'))
         id.tr = as.character(id[id %in% levels(id)[train.folds[[tr]]]])
         id.tr = as.factor(id.tr)
         Y.rep.tr = Y.rep[id %in% levels(id)[train.folds[[tr]]],]
@@ -75,8 +73,6 @@ compute_finemap_regress <- function(X,
                                 verbose = F,
                                 tx_names = NULL,
                                 coverage = coverage)$Coef
-        colnames(X.test) = sapply(strsplit(colnames(X.test),'`'),
-                                  function(x) x[2])
         # lm_robust gives NA to a SNP collinear with the others: it is dropped
         B.cur[is.na(B.cur)] = 0
         slopes = B.cur[-1,,drop=FALSE]

@@ -343,6 +343,11 @@ genes).
 
 ## Bug fixes
 
+* `compute_finemap_regress()` no longer stops with "subscript out of bounds"
+  when SNP names are not syntactic R names, such as `1:123:A:G`. The
+  regression returned those names in backticks, which `finemap_regress()` now
+  removes, so the `SNP` column of the fitted model matches the genotype names.
+
 * The compressed glmnet fits gave a SNP that does not vary within a fold's
   training samples a variance of about -1e-16 rather than 0, hence a NaN
   scale, and glmnet stopped ("x has missing values"), failing
