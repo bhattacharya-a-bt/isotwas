@@ -1,29 +1,15 @@
 #' Nested cross-validation for the fitting methods
 #'
-#' Every method that tunes a parameter (a penalty, an alpha, K and eta, an
-#' Omega, stacking weights) chooses it by cross-validation. Scoring the
-#' method by the cross-validated predictions of that same tuning, as earlier
-#' versions did, lets the held-out samples choose the parameter they are then
-#' predicted with, which biases the R-squared upwards, the more so the more a
-#' method searches. Model selection compares these R-squared across methods,
-#' so methods that search more won more often.
-#'
-#' .nest_cv() replaces a model's cross-validated predictions with nested ones:
-#' for each outer fold, the method's whole tuning and fitting procedure is
-#' rerun on that fold's training samples alone (with inner folds drawn from
-#' them), and the fit predicts the held-out samples. The weights are not
-#' touched: they stay those of the fit to all samples.
+#' Plain CV reuses tuning predictions, which can inflate scores.
+#' Nested CV retunes on each outer training set before predicting its
+#' holdout. Both modes estimate the final weights on all samples.
 #'
 #' @name nested_cv
 #' @keywords internal
 #' @noRd
 NULL
 
-#' Whether a fit scores itself by nested cross-validation
-#'
-#' Always, except for the fold refits that nested cross-validation itself
-#' runs (inside .unnested()), which use the method's own tuning without
-#' nesting again.
+#' Allow nesting only outside an outer-fold refit
 #' @noRd
 .nesting_on <- function() !isTRUE(.isotwas_cache$unnested)
 
@@ -35,6 +21,17 @@ NULL
     on.exit(.isotwas_cache$unnested <- old, add = TRUE)
     expr
 }
+
+#' Resolve and check a cv_mode argument
+#' @noRd
+.resolve_cv_mode <- function(cv_mode = c("plain", "nested")) match.arg(cv_mode)
+
+#' Whether scoring should nest, for a resolved cv_mode
+#'
+#' The recursion guard wins: inside .unnested() (the fold refits of a nested
+#' run) scoring is always plain, whatever was requested.
+#' @noRd
+.cv_nested <- function(cv_mode) identical(.resolve_cv_mode(cv_mode), "nested") && .nesting_on()
 
 #' Inner folds for each outer fold
 #'
@@ -51,17 +48,14 @@ NULL
 #'   labels (one per training sample, in the order of train[[k]])
 #' @noRd
 .inner_folds <- function(train, nfolds, seed) {
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-        old_seed <- get(".Random.seed", envir = globalenv())
-        on.exit(assign(".Random.seed", old_seed, envir = globalenv()),
-                add = TRUE)
-    }
     nfolds <- min(nfolds, 10L)
-    set.seed(seed)
-    seeds <- sample.int(.Machine$integer.max, length(train))
-    list(seeds = seeds,
-         foldid = lapply(seq_along(train), function(k)
-             .isotwas_folds(length(train[[k]]), nfolds, seeds[k])$foldid))
+    .with_saved_rng({
+        set.seed(seed)
+        seeds <- sample.int(.Machine$integer.max, length(train))
+        list(seeds = seeds,
+             foldid = lapply(seq_along(train), function(k)
+                 .isotwas_folds(length(train[[k]]), nfolds, seeds[k])$foldid))
+    })
 }
 
 #' Nested cross-validated predictions
@@ -69,11 +63,8 @@ NULL
 #' @param X n x p matrix, as the method was given it
 #' @param Y n x q matrix, as the method fitted it
 #' @param train list, one vector of training-row indices per outer fold
-#' @param refit function(X, Y, folds, seed) that runs the method's tuning
-#'   and fitting on the given rows, with `folds` as its cross-validation
-#'   fold labels, and returns its p x q coefficient matrix on the columns of
-#'   that X, or list(coef, intercept) for a method whose own intercept is
-#'   not mean(Y) - mean(X) B. It is run inside .unnested().
+#' @param refit Function of X, Y, folds and seed returning a coefficient
+#'   matrix or list(coef, intercept) after tuning.
 #' @param seed seed of the inner folds
 #' @param par,n.cores run the outer folds in parallel
 #' @return n x q matrix of held-out predictions. Each fold's intercept is
@@ -131,11 +122,8 @@ NULL
         res <- .mclapply_seeded(seq_len(nfolds), run_fold,
                                 mc.cores = min(n.cores, nfolds), seed = seed)
     } else {
-        rng <- if (exists(".Random.seed", envir = globalenv(),
-                          inherits = FALSE))
-            get(".Random.seed", envir = globalenv()) else NULL
-        res <- lapply(seq_len(nfolds), run_fold)
-        if (!is.null(rng)) assign(".Random.seed", rng, envir = globalenv())
+        # Restore the initial RNG state, including an absent seed.
+        res <- .with_saved_rng(lapply(seq_len(nfolds), run_fold))
     }
     # mclapply returns a try-error for a fold that failed and NULL for a
     # child that died
@@ -189,5 +177,6 @@ NULL
         model$best_methods$r2 <- model$summary$r2
     }
     model$nested_cv <- TRUE
+    model$cv_mode <- "nested"
     model
 }

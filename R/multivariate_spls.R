@@ -11,17 +11,17 @@
 #' @param n.cores int, number of parallel cores
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param seed int, random seed
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
 #'
-#' @details The cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses K (at most 3) and eta by cross-validation within its own
-#'   training samples, and predicts its held-out samples with that fit. The
-#'   weights are the fit to all samples.
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
 #'
-#' @return spls models
+#' @details
+#' In nested mode each outer training set selects K (up to 3) and eta
+#' before predicting its holdout. Final weights use all samples.
+#'
+#' @return An isotwas_model with transcript weights and CV predictions.
 #'
 #' @importFrom spls cv.spls
 #' @importFrom spls spls
@@ -39,7 +39,9 @@ multivariate_spls <- function(X,
                               par,
                               n.cores,
                               seed,
-                              folds = NULL){
+                              folds = NULL,
+                              cv_mode = c("plain", "nested")){
+                              cv_mode <- match.arg(cv_mode)
 
 
   if (!is.null(colnames(Y))){
@@ -82,7 +84,7 @@ multivariate_spls <- function(X,
                         eta = opt_model$eta.opt)
   coef_mat = model_out$betahat
 
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   if (nested) {
     # K and eta chosen on each fold's training samples (see nested_cv.R)
     refit <- function(X.tr, Y.tr, foldid, s) {
@@ -167,6 +169,7 @@ multivariate_spls <- function(X,
                         dimnames = list(colnames(X), colnames(Y)))
 
   result$nested_cv <- nested
+  result$cv_mode <- if (nested) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 
   return(result)

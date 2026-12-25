@@ -16,9 +16,8 @@
 #'
 #' @param X matrix, design matrix of SNP dosages (n x p)
 #' @param Y matrix, matrix of isoform expression across columns (n x q)
-#' @param similarity_matrix matrix, q x q symmetric matrix of pairwise isoform
-#'   similarities (e.g., Jaccard index of shared exons). Values should be >= 0.
-#'   If NULL, uses identity (no graph regularization, equivalent to lasso).
+#' @param similarity_matrix Symmetric nonnegative isoform similarity matrix.
+#'   NULL uses the identity (no graph penalty).
 #' @param lambda1 numeric or NULL, L1 penalty parameter. If NULL, selected by CV.
 #' @param lambda_graph numeric or NULL, graph penalty parameter. If NULL, selected by CV.
 #' @param alpha numeric, elastic net mixing (0 = ridge, 1 = lasso). Default 0.5.
@@ -34,21 +33,19 @@
 #' @param par logical, use parallel processing. Default FALSE.
 #' @param n.cores int, number of cores for parallel processing. Default NULL (auto-detect).
 #'
-#' @param r2_method character, how the cross-validated R-squared is scored:
-#'   "refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-#'   calc.r2() and the other methods use, or "oos", the direct out-of-sample
-#'   R-squared 1 - SS_res/SS_tot that this method used before.
-#'   compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.
+#' @param r2_method "refit" (default) uses adjusted R-squared from lm(obs ~
+#'   pred); "oos" uses 1 - SS_res/SS_tot.
 #' @param floor_r2 logical, clamp a negative R-squared to 0, as earlier
 #'   versions did. Default FALSE.
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#' @details The cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses lambda1 and lambda_graph by cross-validation within its
-#'   own training samples, and predicts its held-out samples with that fit. The
-#'   weights are the fit to all samples.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
+#'
+#' @details
+#' In nested mode each outer training set selects the L1 and graph
+#' penalties before predicting its holdout. Final weights use all samples.
+#'
 #' @return isotwas_model object containing:
 #'   \itemize{
 #'     \item transcripts: list of transcript_model objects
@@ -85,7 +82,9 @@ multivariate_graph_reg <- function(X,
                                     n.cores = NULL,
                                     r2_method = c("refit", "oos"),
                                     floor_r2 = FALSE,
-                                    folds = NULL) {
+                                    folds = NULL,
+                                    cv_mode = c("plain", "nested")) {
+                                    cv_mode <- match.arg(cv_mode)
 
   r2_method <- match.arg(r2_method)
 
@@ -291,7 +290,7 @@ multivariate_graph_reg <- function(X,
     B_final <- B_final / X_sds
   }
 
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   if (nested) {
     # lambda1 and lambda_graph chosen on each fold's training samples (see
     # nested_cv.R)
@@ -303,7 +302,7 @@ multivariate_graph_reg <- function(X,
                              lambda_graph_seq = lambda_graph_seq,
                              normalize_laplacian = normalize_laplacian,
                              standardize = standardize, seed = s,
-                             r2_method = r2_method, folds = foldid)$coef
+                             r2_method = r2_method, folds = foldid, cv_mode = "plain")$coef
     }
     final_preds <- .nested_cv_pred(X, Y, cv_folds, refit, seed,
                                    par = par, n.cores = n.cores)
@@ -391,6 +390,7 @@ multivariate_graph_reg <- function(X,
   }
 
   result$nested_cv <- nested
+  result$cv_mode <- if (nested) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 
   return(result)
@@ -423,7 +423,8 @@ multivariate_graph_reg <- function(X,
 
 #' Fit graph-regularized elastic net using coordinate descent
 #'
-#' Solves: min (1/2n)||Y - XB||²_F + λ₁α||B||₁ + λ₁(1-α)/2||B||²_F + λ_g/2 tr(B'BL)
+#' Minimize \eqn{\|Y-XB\|_F^2/(2n) + \lambda_1 \alpha \|B\|_1 +
+#' \lambda_1 (1-\alpha) \|B\|_F^2/2 + \lambda_g \mathrm{tr}(B'BL)/2}.
 #'
 #' Compiled; see .fit_graph_reg_r for the R reference it reproduces.
 #'
@@ -528,7 +529,7 @@ multivariate_graph_reg <- function(X,
 #' Create similarity matrix from shared exons
 #'
 #' Helper function to create an isoform similarity matrix based on shared exons.
-#' Uses Jaccard similarity: |A ∩ B| / |A ∪ B|
+#' Jaccard similarity divides the size of the intersection by the size of the union.
 #'
 #' @param exon_list named list where each element is a character vector of exon IDs
 #'   for that isoform. Names should match isoform/transcript IDs.

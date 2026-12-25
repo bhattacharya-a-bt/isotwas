@@ -80,7 +80,9 @@ The `compute_isotwas()` function supports 9 multivariate prediction methods:
 
 ## Training a Model
 
-Now, we can train the model using the `compute_isotwas()` function. Make sure the SNP matrix has clear labels for the SNP identifiers that are relevant to your study.
+Use matching sample order for genotypes and expression. Label the genotype columns with unique SNP IDs. Save the counted and other alleles for every training SNP, including SNPs that receive zero weight. The default association permutation test needs the full eligible cis window.
+
+`compute_isotwas()` defaults to `cv_mode = "plain"`. It scores held-out predictions from tuning, which can give optimistic scores. Choose `"nested"` to repeat tuning within each outer training fold. This takes more time and can change which model wins. MRCE still estimates its candidate precision matrices on all samples, and transcript-to-gene fitting uses plain CV.
 
 The function now provides detailed progress output by default (`verbose = TRUE`), showing:
 
@@ -103,6 +105,7 @@ isotwas_model = compute_isotwas(
   id = rownames(isoform_mat_rep),
   omega_est = 'replicates',
   omega_nlambda = 5,
+  cv_mode = "plain",
   nfolds = 5,
   verbose = TRUE,
   seed = 1789,
@@ -195,14 +198,33 @@ isotwas_model$comparison
 isotwas_model$best_models
 
 # Access individual transcript results
-isotwas_model$best_models$Isoform1$r2
-isotwas_model$best_models$Isoform1$weights
+isotwas_model$best_models$transcripts[[1]]$r2
+isotwas_model$best_models$transcripts[[1]]$weights
+isotwas_model$cv_mode
 
 # Get the full weight matrix
 weight_mat = get_weight_matrix(isotwas_model$best_models)
 ```
 
-## Converting the Model
+## Attach alleles before association testing
+
+Fitted weights contain SNP IDs and coefficients. Build `training_map` from the original genotype metadata with columns `SNP`, `counted` and `other`. Verify which allele the dosage counts. Column names in older releases can be misleading.
+
+```{r annotate, eval=FALSE}
+stopifnot(!anyDuplicated(training_map$SNP))
+annotated <- isotwas_model$best_models
+annotated$transcripts <- lapply(annotated$transcripts, function(tx) {
+  i <- match(tx$weights$SNP, training_map$SNP)
+  stopifnot(!anyNA(i))
+  tx$weights$ALT <- training_map$counted[i]
+  tx$weights$REF <- training_map$other[i]
+  tx
+})
+```
+
+Pass `annotated` to `burdenTest_all()`. Save the training SNP order and dosage correlations separately. See [Run isoTWAS associations](stageassoc.html) for the window inputs and the explicit selected-SNP option.
+
+## Converting a legacy model
 
 We can convert the model from a list to a tibble or data.frame using `convert_model()`:
 

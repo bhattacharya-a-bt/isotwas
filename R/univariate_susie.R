@@ -14,12 +14,12 @@
 #' @param n.cores int, number of parallel cores
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param seed int, random seed
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
+#' @param cv_mode "plain" (default) and "nested" give the same scores. SuSiE
+#'   tunes nothing across folds.
 #'
-#' @return data frame of elastic net, lasso, and LMM based predictions
+#' @return An isotwas_model with transcript weights and CV predictions.
 #'
 #' @importFrom glmnet cv.glmnet
 #' @importFrom parallel mclapply
@@ -40,7 +40,9 @@ univariate_susie <- function(X,
                              n.cores = NULL,
                              tx_names = NULL,
                              seed,
-                             folds = NULL){
+                             folds = NULL,
+                             cv_mode = c("plain", "nested")){
+                             cv_mode <- match.arg(cv_mode)
 
     if (!is.null(colnames(Y))){
         tx_names = colnames(Y)
@@ -77,9 +79,11 @@ univariate_susie <- function(X,
         # susieR::susie(X.tr, Y.tr[, i], estimate_residual_variance = TRUE,
         # estimate_prior_variance = FALSE, scaled_prior_variance = 0.1) for
         # every transcript, sharing the work on X.tr (see .susie_fit)
-        B.cur = .susie_coef(X.tr, Y.tr,
-                            XtX = if (!is.null(XtX)) XtX - crossprod(X.test))
-        pred[-train.folds[[tr]],] = X.test %*% B.cur
+        fit.cur = .susie_coef(X.tr, Y.tr,
+                              XtX = if (!is.null(XtX)) XtX - crossprod(X.test),
+                              intercept = TRUE)
+        pred[-train.folds[[tr]],] = sweep(X.test %*% fit.cur$beta, 2,
+                                          fit.cur$intercept, "+")
 
     }
 
@@ -119,6 +123,8 @@ univariate_susie <- function(X,
       n_snps = ncol(X)
     )
 
+    result$nested_cv <- FALSE
+    result$cv_mode <- if (.cv_nested(cv_mode)) "nested" else "plain"
     result <- .drop_null_fits(result, Y)
 
     return(result)

@@ -13,7 +13,8 @@ multivariate_sgl_cv(
   verbose = FALSE,
   seed = 123,
   par = FALSE,
-  n.cores = 1
+  n.cores = 1,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -34,6 +35,9 @@ multivariate_sgl_cv(
 \item{par}{logical, use parallel processing for CV folds}
 
 \item{n.cores}{int, number of cores for parallel processing}
+
+\item{cv_mode}{"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.}
 }
 \value{
 isotwas_model object with best alpha and lambda

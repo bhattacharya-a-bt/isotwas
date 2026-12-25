@@ -22,6 +22,7 @@
     <li><a class="dropdown-item" href="../articles/pipeline.html">Train an isoTWAS model</a></li>
     <li><a class="dropdown-item" href="../articles/stageassoc.html">Run isoTWAS associations</a></li>
   </ul></li>
+<li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
       </ul></div>
@@ -47,7 +48,9 @@
 <span>  <span class="va">best_models</span>,</span>
 <span>  method_results <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  comparison_df <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  tx2gene <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  tx2gene <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  failed_methods <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  seed <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -69,6 +72,15 @@
 
 <dt id="arg-tx-gene">tx2gene<a class="anchor" aria-label="anchor" href="#arg-tx-gene"></a></dt>
 <dd><p>Transcript to gene coefficients</p></dd>
+
+
+<dt id="arg-failed-methods">failed_methods<a class="anchor" aria-label="anchor" href="#arg-failed-methods"></a></dt>
+<dd><p>Data frame of methods that errored, with the message
+each one failed with; NULL or a zero-row frame when all methods succeeded</p></dd>
+
+
+<dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
+<dd><p>int, the random seed the run actually used</p></dd>
 
 </dl></div>
     <div class="section level2">

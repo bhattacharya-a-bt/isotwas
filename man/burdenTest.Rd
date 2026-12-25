@@ -2,7 +2,7 @@
 % Please edit documentation in R/burdenTest.R
 \name{burdenTest}
 \alias{burdenTest}
-\title{Compute weighted burden test}
+\title{Test one transcript for association with a trait}
 \usage{
 burdenTest(
   mod,
@@ -11,8 +11,8 @@ burdenTest(
   sumStats,
   chr = NULL,
   pos = NULL,
-  a1,
-  a2,
+  a1 = NULL,
+  a2 = NULL,
   a1_mod = "ALT",
   a2_mod = "REF",
   snpName = "SNP",
@@ -23,56 +23,146 @@ burdenTest(
   R2cutoff = 0.01,
   alpha = 2.5e-06,
   nperms = 1000,
-  usePos = FALSE
+  usePos = FALSE,
+  perm_method = c("window", "selected"),
+  perm_seed = NULL,
+  window = NULL,
+  ld_alleles = NULL,
+  palindromic = c("nearest", "keep", "drop"),
+  prealigned = FALSE,
+  perm_exact_max = 10000L
 )
 }
 \arguments{
-\item{mod}{Model for a given isoform. Can be:
-- A data.frame in legacy format with columns: Feature, SNP, Weight, R2, etc.
-- A single transcript model from isotwas_model$transcripts$<name>
-- An isotwas_model object (will use first transcript)}
+\item{mod}{One transcript model, a legacy table with SNP and Weight,
+or an isotwas_model (first transcript only).}
 
-\item{ld}{matrix, ld reference matrix with SNP names as row/colnames}
+\item{ld}{SNP-named dosage correlation matrix in model coding, or
+\code{list(R, alleles)} with a coding map.}
 
-\item{gene}{character, gene name}
+\item{gene}{Gene name for the output.}
 
-\item{sumStats}{data frame, GWAS summary statistics}
+\item{sumStats}{Data frame of GWAS summary statistics.}
 
-\item{chr}{character, colnames in sumStats that keeps the chromosome}
+\item{chr, pos}{GWAS chromosome and position column names.}
 
-\item{pos}{character, colnames in sumStats that keeps the position}
+\item{a1, a2}{GWAS effect and other allele column names, respectively.}
 
-\item{a1}{character, colnames in sumStats that keeps the ALT allele}
+\item{a1_mod, a2_mod}{Model counted and other allele column names.}
 
-\item{a2}{character, colnames in sumStats that keeps the REF allele}
+\item{snpName}{GWAS SNP identifier column name.}
 
-\item{a1_mod}{character, colnames in model that keeps the ALT allele}
+\item{Z}{GWAS Z-score column name. Takes precedence over beta and se.}
 
-\item{a2_mod}{character, colnames in model that keeps the REF allele}
+\item{beta, se}{GWAS effect and standard error column names when Z is NULL.}
 
-\item{snpName}{character, colnames in sumStats that keeps the SNP id}
+\item{featureName}{Model column identifying the transcript.}
 
-\item{Z}{character, colnames in sumStats that keeps the Z score}
+\item{R2cutoff}{If the model supplies R2, it must be finite and strictly
+above this threshold.}
 
-\item{beta}{character, colnames in sumStats that keeps the effect size}
+\item{alpha}{Burden P-value threshold for running permutations.}
 
-\item{se}{character, colnames in sumStats that keeps the standard error}
+\item{nperms}{Number of Monte Carlo draws.}
 
-\item{featureName}{character, colname in model that keeps the feature name}
+\item{usePos}{Match by chromosome and position. Requires a common build
+and identical chromosome labels across inputs.}
 
-\item{R2cutoff}{numeric, predictive R2 cutoff}
+\item{perm_method}{Place weights across the training window
+(\code{"window"}, default) or only on model SNPs (\code{"selected"}).}
 
-\item{alpha}{numeric, P-value threshold for permutation testing}
+\item{perm_seed}{Optional integer seed for reproducible Monte Carlo draws.}
 
-\item{nperms}{numeric, number of permutations}
+\item{window}{\code{list(snp, z, R)} with all eligible training-window
+SNP IDs, Z scores and LD in training-panel coding.}
 
-\item{usePos}{logical, use SNP positions vs. SNP ids}
+\item{ld_alleles}{Optional data frame with SNP, coded and other columns
+describing the alleles of a bare LD matrix.}
+
+\item{palindromic}{How to handle A/T and C/G SNPs: \code{"nearest"}
+(default), \code{"keep"} or \code{"drop"}.}
+
+\item{prealigned}{Set TRUE only if GWAS Z scores already count the model
+allele. Skips GWAS allele checks and sign changes.}
+
+\item{perm_exact_max}{Maximum ordered placements to enumerate exactly,
+subject to the memory limit below.}
 }
 \value{
-data.frame with results for burden and permutation tests
+One row with Gene, Feature, Z, P, permute.P, topSNP, topSNP.P,
+  filtering counts, retained squared weight fraction (\code{w2_frac_used})
+  and permutation diagnostics. Check \code{status} and \code{reason}
+  when statistics are missing. Empty transcript models and unsupported
+  model formats return a character message.
 }
 \description{
-The function takes in a gene expression model (either legacy format or
-new isotwas_model format) and GWAS summary statistics and carries out
-the weighted burden Z-test for a trait.
+Combine model weights, GWAS Z scores and linkage disequilibrium (LD).
+Supply both allele pairs and either \code{Z} or \code{beta} and \code{se}.
+By default, permutations require a full cis training \code{window}.
+Without one, the association remains available but the permutation
+P-value is missing. Use \code{perm_method = "selected"} for model SNPs only.
+Use \code{\link{burdenTest_all}} to test every transcript.
+}
+\details{
+\strong{Matching.} Use SNP IDs across genome builds. This function
+does not convert coordinates. Complementing both alleles preserves the
+sign; swapping the counted allele reverses it. Harmonization accepts
+only biallelic A/C/G/T SNPs. Indels and incompatible pairs drop out.
+With \code{usePos = TRUE}, use LD names such as \code{1:1000000}.
+Duplicate model keys and matching GWAS rows must agree on alleles,
+values and coordinates. Legacy tables can contain only one feature.
+For fitted transcripts, add ALT (counted) and REF (other) to the
+weights by matching SNP IDs to the training genotype metadata.
+
+\strong{Ambiguous strands.} A/T and C/G pairs look the same on both
+strands. Each transcript supplies its own strand evidence. The nearest
+rule drops a pair if the closest unambiguous match
+on either side needed complementing. Any complemented match at a
+tied position counts. Each chromosome uses model
+positions if available, otherwise GWAS positions. This rule groups
+chr1 with 1. If a pair or all its neighbours lack positions, a
+majority of complemented matches triggers removal. Ties or absent
+evidence leave the pair unresolved. Retained pairs use the sign
+implied by the letters. Use \code{"drop"} to exclude all such pairs.
+
+\strong{LD coding.} Supply dosage correlations with unique SNP IDs on
+both axes. The retained and window matrices must be finite, symmetric
+and have unit diagonals (tolerance \code{1e-6}). Without a
+map, LD must use model coding. A map in \code{ld$alleles} or
+\code{ld_alleles} requires model alleles even with \code{prealigned}.
+The test applies the palindrome rule separately to the map and flips
+both the row and column for each reversed dosage. GWAS alignment counts
+precede LD filtering; \code{nSNP_used} counts the final set.
+
+\strong{Permutation coding.} Selected tests move signed weights in
+model coding. Window tests require the training panel's counted allele
+at every SNP, including those with zero weight. Use a fixed convention
+across analyses. Recoding individual SNPs can change the permutation
+P-value even when the observed Z is unchanged: a moved weight keeps
+its sign at its destination.
+
+\strong{Window inputs.} Define eligible SNPs before testing, using
+the training window, GWAS coverage and LD panel. The function can
+check overlap but cannot detect omitted non-model SNPs.
+Use the same coded allele for Z and LD at
+each SNP. Supply \code{coded} and \code{other} vectors or an
+\code{alleles} table to translate weights to that coding. Otherwise
+use model coding at overlapping SNPs. Named vectors and matrix axes
+must cover the same SNPs; unnamed inputs follow \code{snp} order.
+If omitted, IDs come from Z names or LD dimnames. Retained nonzero SNPs
+must be present with matching Z and LD after alignment (tolerance
+\code{1e-6}). Sparse numeric Matrix inputs stay sparse outside the
+model overlap. Missing or inconsistent windows yield \code{NA} for
+\code{permute.P}; see \code{perm_status}. This also applies if window
+coding would exclude a palindrome used in the observed test.
+
+\strong{Permutation inference.} Each placement uses its own LD variance.
+Above \code{alpha}, \code{perm_status} is \code{"not_run"} and
+\code{permute.P} is 1 for selected SNPs or NA for a window.
+The two-sided tail includes ties (\code{perm_n_tie}). \code{perm_B}
+counts valid placements; \code{perm_n_invalid} counts those excluded
+for undefined or nonpositive variance. Above either the placement limit
+or ten million matrix entries, the test samples placements and reports
+Monte Carlo uncertainty in \code{perm_mc_se}. A seed from 0 through
+2147483647 preserves the caller's RNG state; NULL advances it.
 }

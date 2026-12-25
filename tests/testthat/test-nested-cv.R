@@ -11,50 +11,55 @@ nest_fixture <- function(n = 90, p = 15, q = 3) {
   list(X = X, Y = Y, S = S, folds = rep_len(1:3, n))
 }
 
-# Fit with nesting, or as the fold refits fit (.unnested())
+# (kept for the .unnested() recursion-guard test below)
 with_nesting <- function(nested, expr) if (nested) expr else .unnested(expr)
 
 # Each tuned method, on the fixture's folds
 nest_methods <- list(
   univariate_enet = function(d, nested = TRUE, par = FALSE) {
-    with_nesting(nested, univariate_elasticnet(
+    univariate_elasticnet(
       d$X, d$Y, Omega = NULL, verbose = FALSE, seed = 1, par = par,
-      n.cores = 2, folds = d$folds))
+      n.cores = 2, folds = d$folds,
+      cv_mode = if (nested) "nested" else "plain")
   },
   multi_enet = function(d, nested = TRUE, par = FALSE) {
-    with_nesting(nested, multivariate_elasticnet(
+    multivariate_elasticnet(
       d$X, d$Y, Omega = diag(ncol(d$Y)), verbose = FALSE, seed = 1,
-      par = par, n.cores = 2, folds = d$folds))
+      par = par, n.cores = 2, folds = d$folds,
+      cv_mode = if (nested) "nested" else "plain")
   },
   spls = function(d, nested = TRUE, par = FALSE) {
-    with_nesting(nested, multivariate_spls(
+    multivariate_spls(
       d$X, d$Y, verbose = FALSE, par = par, n.cores = 2, seed = 1,
-      folds = d$folds))
+      folds = d$folds, cv_mode = if (nested) "nested" else "plain")
   },
   sgl = function(d, nested = TRUE, par = FALSE) {
-    with_nesting(nested, multivariate_sgl(
+    multivariate_sgl(
       d$X, d$Y, nlambda = 5, seed = 1, par = par, n.cores = 2,
-      folds = d$folds))
+      folds = d$folds, cv_mode = if (nested) "nested" else "plain")
   },
   mtlasso = function(d, nested = TRUE, par = FALSE) {
-    with_nesting(nested, multivariate_mtlasso(
+    multivariate_mtlasso(
       d$X, d$Y, nlambda = 5, seed = 1, par = par, n.cores = 2,
-      folds = d$folds))
+      folds = d$folds, cv_mode = if (nested) "nested" else "plain")
   },
   graph_reg = function(d, nested = TRUE, par = FALSE) {
-    with_nesting(nested, multivariate_graph_reg(
+    multivariate_graph_reg(
       d$X, d$Y, similarity_matrix = d$S, nlambda = 4, nlambda_graph = 3,
-      seed = 1, par = par, n.cores = 2, folds = d$folds))
+      seed = 1, par = par, n.cores = 2, folds = d$folds,
+      cv_mode = if (nested) "nested" else "plain")
   },
   stacking = function(d, nested = TRUE, par = FALSE) {
-    with_nesting(nested, multivariate_stacking(
-      d$X, d$Y, seed = 1, parallel = par, n.cores = 2, folds = d$folds))
+    multivariate_stacking(
+      d$X, d$Y, seed = 1, parallel = par, n.cores = 2, folds = d$folds,
+      cv_mode = if (nested) "nested" else "plain")
   },
   mrce_lasso = function(d, nested = TRUE, par = FALSE) {
-    with_nesting(nested, compute_mrce(
+    compute_mrce(
       d$X, d$Y, nlambda = 5, Omega = diag(ncol(d$Y)), tol.in = 1e-3,
       maxit.in = 1e3, verbose = FALSE, seed = 1, parallel = par,
-      n.cores = 2, folds = d$folds))
+      n.cores = 2, folds = d$folds,
+      cv_mode = if (nested) "nested" else "plain")
   }
 )
 
@@ -133,15 +138,16 @@ test_that("spls weights are those tuned and fitted on all samples", {
 test_that("compute_isotwas scores its methods by nested cross-validation", {
   skip_if_not_installed("huge")
   d <- nest_fixture()
-  run <- function(Y, nested = TRUE) with_nesting(nested, {
+  run <- function(Y, nested = TRUE) {
     compute_isotwas(d$X, Y, Y.rep = Y, R = 1, id = seq_len(nrow(Y)),
                     omega_est = "mean", omega_nlambda = 3,
                     method = c("univariate", "multi_enet", "spls", "sgl"),
                     run_all = FALSE, univariate_methods = "enet",
                     sgl_nlambda = 5,
                     verbose = FALSE, seed = 1, folds = d$folds,
-                    return_all = TRUE)
-  })
+                    return_all = TRUE,
+                    cv_mode = if (nested) "nested" else "plain")
+  }
   held <- which(d$folds == 1)
   Y2 <- d$Y
   Y2[held, ] <- withr::with_seed(435, stats::rnorm(length(held) * ncol(d$Y)))
@@ -177,7 +183,7 @@ test_that("mrce_lasso's joint choice of lambda and Omega is nested", {
                     omega_est = "replicates", omega_nlambda = 3,
                     predict_nlambda = 5, method = "mrce_lasso",
                     run_all = FALSE, verbose = FALSE, seed = 1,
-                    folds = d$folds, return_all = TRUE)
+                    folds = d$folds, return_all = TRUE, cv_mode = "nested")
   }
   a <- run(d$Y)$method_results[[1]]
   b <- run(Y2)$method_results[[1]]
@@ -191,7 +197,7 @@ test_that("the RMTL backend of mtlasso is nested", {
   fit <- function(Y) {
     multivariate_mtlasso(d$X, Y, regularization = "L21", backend = "rmtl",
                          lambda_seq = 10^seq(0, -2, length.out = 4),
-                         nfolds = 3, seed = 1)
+                         nfolds = 3, seed = 1, cv_mode = "nested")
   }
   # rmtl draws its own outer folds from the seed
   held <- setdiff(seq_len(nrow(d$X)), .isotwas_folds(nrow(d$X), 3, 1)$train[[1]])
@@ -251,7 +257,7 @@ test_that("RMTL's folds predict with RMTL's own intercept", {
   d <- nest_fixture()
   lam <- 10^seq(0, -2, length.out = 4)
   m <- multivariate_mtlasso(d$X, d$Y, backend = "rmtl", lambda_seq = lam,
-                            nfolds = 3, seed = 1)
+                            nfolds = 3, seed = 1, cv_mode = "nested")
   train <- .isotwas_folds(nrow(d$X), 3, 1)$train
   inner <- .inner_folds(train, 3, 1)
   tr <- train[[1]]

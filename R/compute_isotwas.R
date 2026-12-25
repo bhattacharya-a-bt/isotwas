@@ -1,19 +1,59 @@
-#' Compute isoTWAS model for a set of isoforms/transcripts
+#' Fit and compare transcript expression models
 #'
-#' The function runs multivariate regression models for a set of transcripts
-#' and outputs the best model based on cross-validated R-squared.
+#' Supply sample-matched genotype and expression matrices. The best
+#' model for each transcript is chosen by cross-validated R-squared.
+#' Plain CV is the default. Use nested CV to evaluate tuning on outer folds.
 #'
-#' @param X matrix, design matrix of SNP dosages
-#' @param Y matrix, matrix of G isoform expression across columns
-#' @param Y.rep matrix, matrix of G isoform expression with replicates
-#' @param R int, number of replicates
-#' @param id vector, vector of sample ids showing rep to id
+#' @param X SNP dosage matrix, with samples in rows and SNPs in columns.
+#' @param Y Expression matrix, with samples in X order and transcripts in columns.
+#' @param Y.rep Transcript expression matrix including replicate measurements.
+#' @param R Number of replicates.
+#' @param id Sample ID for each replicate.
 #' @param omega_est character, passed to compute_omega() as its \code{method}:
 #'   'replicates', 'residuals' or 'mean'
 #' @param r2_scale character, how methods are scored for comparison:
 #'   'coherent' (the default) or 'legacy'. See Details.
 #' @param omega_nlambda int, number of omegas to generate
-#' @param method character, vector of methods to use. Available methods:
+#' @param method Method names to compare (see Details).
+#' @param similarity_matrix Isoform similarities for graph_reg. NULL skips
+#'   this method.
+#' @param predict_nlambda int, number of lambdas in MRCE
+#' @param family character, glmnet family
+#' @param scale logical, T/F to scale Y by Omega
+#' @param alpha numeric, elastic net mixing parameter
+#' @param nfolds int, number of CV folds
+#' @param verbose logical, print progress messages
+#' @param par logical, uses mclapply to parallelize model fit
+#' @param n.cores int, number of parallel cores
+#' @param tx_names Transcript names in Y column order.
+#' @param seed int, random seed
+#' @param return_all logical, return R2 for all models?
+#' @param tol.in numeric, tolerance for objective difference
+#' @param maxit.in int, maximum number of iterations
+#' @param joinet_nfolds_int int, folds for joinet's inner cross-validation.
+#' @param sgl_nlambda int, lambda path length for multivariate_sgl
+#' @param gene_exp Optional total gene expression, one finite value per
+#'   sample, for the transcript-to-gene model.
+#' @param run_all logical, run all methods
+#' @param shared_folds Use the same CV splits across methods (default TRUE).
+#'   FALSE lets each method draw its own.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample. Overrides nfolds and shared_folds.
+#' @param univariate_methods Candidates for each transcript: "enet", "blup",
+#'   "susie" or a subset. Defaults to all three.
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
+#'
+#' @importFrom glmnet glmnet
+#' @importFrom glmnet cv.glmnet
+#' @importFrom rlist list.append
+#' @importFrom caret createFolds
+#' @importFrom stats lm
+#' @importFrom stats coef
+#'
+#' @details
+#' \strong{Methods.} A single transcript uses only univariate methods.
+#' For multiple transcripts, choose from:
 #'   \itemize{
 #'     \item "mrce_lasso": MRCE with lasso penalty
 #'     \item "multi_enet": Multivariate elastic net
@@ -26,53 +66,13 @@
 #'     \item "univariate": Best of the univariate methods named in
 #'       \code{univariate_methods} (by default elastic net, BLUP and SuSiE)
 #'   }
-#' @param similarity_matrix matrix, optional similarity matrix for graph_reg method.
-#'   Can be created using \code{\link{similarity_from_gtf}} or
-#'   \code{\link{create_similarity_from_exons}}. If NULL, graph_reg is skipped.
-#' @param predict_nlambda int, number of lambdas in MRCE
-#' @param family character, glmnet family
-#' @param scale logical, T/F to scale Y by Omega
-#' @param alpha numeric, elastic net mixing parameter
-#' @param nfolds int, number of CV folds
-#' @param verbose logical, print progress messages
-#' @param par logical, uses mclapply to parallelize model fit
-#' @param n.cores int, number of parallel cores
-#' @param tx_names vector, character vector of tx names - order of columns of Y
-#' @param seed int, random seed
-#' @param return_all logical, return R2 for all models?
-#' @param tol.in numeric, tolerance for objective difference
-#' @param maxit.in int, maximum number of iterations
-#' @param joinet_nfolds_int int, folds for joinet's inner cross-validation.
-#' @param sgl_nlambda int, lambda path length for multivariate_sgl
-#' @param gene_exp vector, total gene expression, one finite value per
-#'   sample. If given, a transcript-to-gene model is also fitted (see
-#'   Details).
-#' @param run_all logical, run all methods
-#' @param shared_folds logical, give every method the same cross-validation
-#'   folds (default TRUE), so that the cross-validated R2 compared across
-#'   methods come from the same splits. The folds are those drawn by
-#'   set.seed(seed) and caret::createFolds(1:N, k = nfolds,
-#'   returnTrain = TRUE). FALSE lets each method draw its own, as before.
-#' @param folds optional folds to use instead: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. They override nfolds and shared_folds.
-#' @param univariate_methods character, the univariate methods the
-#'   "univariate" method chooses among for each transcript: one or more of
-#'   'enet' (\code{univariate_elasticnet}), 'blup' (\code{univariate_blup})
-#'   and 'susie' (\code{univariate_susie}). The default is all three. Also
-#'   applies to a single transcript, which is fitted by the univariate
-#'   methods only.
+#' Create graph similarities with \code{\link{similarity_from_gtf}} or
+#' \code{\link{create_similarity_from_exons}}.
 #'
-#' @importFrom glmnet glmnet
-#' @importFrom glmnet cv.glmnet
-#' @importFrom rlist list.append
-#' @importFrom caret createFolds
-#' @importFrom stats lm
-#' @importFrom stats coef
-#'
-#' @details
-#' The best model per transcript is the which.max of cross-validated R-squared
-#' across methods. Under the default \code{r2_scale = 'coherent'}, every
+#' \strong{Scoring.} Plain CV reuses tuning predictions, which can give
+#' optimistic scores. Nested CV requires Gaussian outcomes for univariate
+#' elastic net. Both modes use the same supplied folds.
+#' Under the default \code{r2_scale = 'coherent'}, every
 #' method scores its cross-validated prediction the same way, by the adjusted
 #' R-squared of \code{lm(obs ~ pred)} (\code{r2_method = 'refit'} in the
 #' fitting functions). A prediction that is constant or not positively
@@ -80,12 +80,17 @@
 #' selected no SNPs scores -Inf, and a transcript for which every model is
 #' empty is labelled NA.
 #'
-#' The cross-validated predictions are nested: in each fold, a method's
-#' tuning (its penalties and alpha, spls's K and eta, mrce_lasso's lambda and
-#' Omega, the stacking weights) is chosen by cross-validation within the
-#' fold's training samples, and that fit predicts the held-out samples. The
-#' weights are the fit to all samples. The Omegas that mrce_lasso chooses
-#' among are estimated once, from all samples' expression.
+#' \strong{Scope of nested CV.} Each outer training set tunes the method
+#' before predicting its holdout. Both modes fit final weights on all
+#' samples. Changing modes can change scores, the winning method and
+#' downstream transcript-to-gene weights. BLUP and SuSiE tune nothing
+#' across folds; joinet already refits within external folds. These three
+#' fitters record the mode in \code{cv_mode} but leave their own
+#' \code{nested_cv} flag FALSE because they add no outer loop.
+#'
+#' Neither mode independently validates the entire pipeline. MRCE selects
+#' among Omega candidates estimated from all samples. The transcript-to-gene
+#' model uses plain CV on the resulting predictions in either mode.
 #'
 #' \code{r2_scale = 'legacy'} reproduces the scoring rules of earlier
 #' versions. mrce_lasso, sgl, mtlasso, stacking and graph_reg score the
@@ -137,8 +142,9 @@
 #'   cross-validated R-squared as the method reported it. Selection scores a
 #'   model that selected no SNPs as described in Details, so a method can show
 #'   the highest R-squared in \code{comparison} without being selected.
-#'   \code{univariate_methods} records the univariate fitters used, and
-#'   \code{nested_cv} that the scores are nested.
+#'   \code{univariate_methods} lists the univariate fitters used.
+#'   \code{cv_mode_requested} records the request. At the top level,
+#'   \code{cv_mode} and \code{nested_cv} report the driver's scoring mode.
 #'
 #'
 #' @export
@@ -179,7 +185,10 @@ compute_isotwas <- function(X,
                             sgl_nlambda = 20,
                             shared_folds = TRUE,
                             folds = NULL,
-                            univariate_methods = c('enet', 'blup', 'susie')) {
+                            univariate_methods = c('enet', 'blup', 'susie'),
+                            cv_mode = c("plain", "nested")) {
+
+  cv_mode <- match.arg(cv_mode)
 
   # Start timing
   start_time <- Sys.time()
@@ -252,9 +261,8 @@ compute_isotwas <- function(X,
     stop("gene_exp must have one finite value per sample (N=", N, ")")
   }
 
-  # Always TRUE for callers; FALSE only under .unnested(), as the tests use
-  # to reproduce the earlier scoring
-  nested <- .nesting_on()
+  # Inner refits always score plain to stop recursion.
+  nested <- .cv_nested(cv_mode)
 
   # Check univariate_methods
   univariate_all <- c('enet', 'blup', 'susie')
@@ -275,11 +283,14 @@ compute_isotwas <- function(X,
   # used it
   r2_method <- if (legacy) 'oos' else 'refit'
 
-  # Restore the caller's RNG state on exit
+  # Restore the initial RNG state, including an absent seed.
   if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
     caller_seed <- get(".Random.seed", envir = globalenv())
     on.exit(assign(".Random.seed", caller_seed, envir = globalenv()),
             add = TRUE)
+  } else {
+    on.exit(if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+      rm(".Random.seed", envir = globalenv()), add = TRUE)
   }
 
   # Set seed
@@ -399,6 +410,15 @@ compute_isotwas <- function(X,
 
   n_methods <- length(method)
 
+  # Nested scoring is only implemented for the gaussian univariate elastic
+  # net; reject the combination rather than silently scoring it plain.
+  if (nested && family != 'gaussian' && 'univariate' %in% method &&
+      'enet' %in% univariate_methods) {
+    stop("cv_mode = 'nested' with family = '", family, "' is not supported: ",
+         "the univariate elastic net implements nested scoring only for ",
+         "family = 'gaussian' (use cv_mode = 'plain' or family = 'gaussian')")
+  }
+
   if (verbose) {
     message("\nMethods to run (", n_methods, "):")
     for (m in method) {
@@ -500,7 +520,7 @@ compute_isotwas <- function(X,
                         par = par,
                         n.cores = n.cores,
                         seed = seed,
-                        folds = cv_folds)
+                        folds = cv_folds, cv_mode = cv_mode)
     })
     if (!is.null(spls_mod)) {
       all_models <- rlist::list.append(all_models, spls_mod)
@@ -532,7 +552,8 @@ compute_isotwas <- function(X,
                                  r2_method = r2_method,
                                  floor_r2 = floor_r2,
                                  fold_cache = cache,
-                                 folds = folds_s))
+                                 folds = folds_s,
+                                 cv_mode = "plain"))
         }
         if (parallel && !is.null(n.cores) && n.cores > 1) {
           .mclapply_seeded(1:omega_nlambda, run_omega,
@@ -604,7 +625,7 @@ compute_isotwas <- function(X,
                               n.cores = n.cores,
                               tx_names = tx_names,
                               seed = seed,
-                              folds = cv_folds)
+                              folds = cv_folds, cv_mode = cv_mode)
     })
     if (!is.null(enet_mod)) {
       all_models <- rlist::list.append(all_models, enet_mod)
@@ -627,7 +648,7 @@ compute_isotwas <- function(X,
                           tx_names = tx_names,
                           seed = seed,
                           nfolds.int = joinet_nfolds_int,
-                          folds = cv_folds)
+                          folds = cv_folds, cv_mode = cv_mode)
     })
     if (!is.null(joinet_mod)) {
       all_models <- rlist::list.append(all_models, joinet_mod)
@@ -649,7 +670,7 @@ compute_isotwas <- function(X,
                        n.cores = n.cores,
                        r2_method = r2_method,
                        floor_r2 = floor_r2,
-                       folds = cv_folds)
+                       folds = cv_folds, cv_mode = cv_mode)
     })
     if (!is.null(sgl_mod)) {
       all_models <- rlist::list.append(all_models, sgl_mod)
@@ -670,7 +691,7 @@ compute_isotwas <- function(X,
                            n.cores = n.cores,
                            r2_method = r2_method,
                            floor_r2 = floor_r2,
-                           folds = cv_folds)
+                           folds = cv_folds, cv_mode = cv_mode)
     })
     if (!is.null(mtlasso_mod)) {
       all_models <- rlist::list.append(all_models, mtlasso_mod)
@@ -694,7 +715,7 @@ compute_isotwas <- function(X,
                             n.cores = n.cores,
                             r2_method = r2_method,
                             floor_r2 = floor_r2,
-                            folds = cv_folds)
+                            folds = cv_folds, cv_mode = cv_mode)
     })
     if (!is.null(stacking_mod)) {
       all_models <- rlist::list.append(all_models, stacking_mod)
@@ -716,7 +737,7 @@ compute_isotwas <- function(X,
                              n.cores = n.cores,
                              r2_method = r2_method,
                              floor_r2 = floor_r2,
-                             folds = cv_folds)
+                             folds = cv_folds, cv_mode = cv_mode)
     })
     if (!is.null(graph_mod)) {
       all_models <- rlist::list.append(all_models, graph_mod)
@@ -742,7 +763,7 @@ compute_isotwas <- function(X,
                                                n.cores = n.cores,
                                                tx_names = tx_names,
                                                seed = seed,
-                                               folds = cv_folds)
+                                               folds = cv_folds, cv_mode = cv_mode)
       }
       if ('blup' %in% univariate_methods) {
         uni_fits$blup <- univariate_blup(X = X,
@@ -755,7 +776,7 @@ compute_isotwas <- function(X,
                                          n.cores = n.cores,
                                          tx_names = tx_names,
                                          seed = seed,
-                                         folds = cv_folds)
+                                         folds = cv_folds, cv_mode = cv_mode)
       }
       if ('susie' %in% univariate_methods) {
         uni_fits$susie <- univariate_susie(X = X,
@@ -769,7 +790,7 @@ compute_isotwas <- function(X,
                                            n.cores = n.cores,
                                            tx_names = tx_names,
                                            seed = seed,
-                                           folds = cv_folds)
+                                           folds = cv_folds, cv_mode = cv_mode)
       }
 
       get_best(unname(uni_fits), G = G, empty_r2 = empty_r2)
@@ -799,6 +820,8 @@ compute_isotwas <- function(X,
   }
 
   isotwas_mod <- get_best(all_models, G = G, empty_r2 = empty_r2)
+  isotwas_mod$nested_cv <- nested
+  isotwas_mod$cv_mode <- if (nested) "nested" else "plain"
   colnames(Y) <- tx_names
 
   # ============================================================================
@@ -855,6 +878,8 @@ compute_isotwas <- function(X,
   # alone cannot show that one was left out
   result$univariate_methods <- univariate_methods
   result$nested_cv <- nested
+  result$cv_mode <- if (nested) "nested" else "plain"
+  result$cv_mode_requested <- cv_mode
 
   # ============================================================================
   # FINAL SUMMARY

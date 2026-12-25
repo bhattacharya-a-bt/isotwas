@@ -2,7 +2,7 @@
 % Please edit documentation in R/compute_isotwas.R
 \name{compute_isotwas}
 \alias{compute_isotwas}
-\title{Compute isoTWAS model for a set of isoforms/transcripts}
+\title{Fit and compare transcript expression models}
 \usage{
 compute_isotwas(
   X,
@@ -35,23 +35,23 @@ compute_isotwas(
   sgl_nlambda = 20,
   shared_folds = TRUE,
   folds = NULL,
-  univariate_methods = c("enet", "blup", "susie")
+  univariate_methods = c("enet", "blup", "susie"),
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
-\item{X}{matrix, design matrix of SNP dosages}
+\item{X}{SNP dosage matrix, with samples in rows and SNPs in columns.}
 
-\item{Y}{matrix, matrix of G isoform expression across columns}
+\item{Y}{Expression matrix, with samples in X order and transcripts in columns.}
 
-\item{gene_exp}{vector, total gene expression, one finite value per
-sample. If given, a transcript-to-gene model is also fitted (see
-Details).}
+\item{gene_exp}{Optional total gene expression, one finite value per
+sample, for the transcript-to-gene model.}
 
-\item{Y.rep}{matrix, matrix of G isoform expression with replicates}
+\item{Y.rep}{Transcript expression matrix including replicate measurements.}
 
-\item{R}{int, number of replicates}
+\item{R}{Number of replicates.}
 
-\item{id}{vector, vector of sample ids showing rep to id}
+\item{id}{Sample ID for each replicate.}
 
 \item{omega_est}{character, passed to compute_omega() as its \code{method}:
 'replicates', 'residuals' or 'mean'}
@@ -61,23 +61,10 @@ Details).}
 
 \item{omega_nlambda}{int, number of omegas to generate}
 
-\item{method}{character, vector of methods to use. Available methods:
-\itemize{
-  \item "mrce_lasso": MRCE with lasso penalty
-  \item "multi_enet": Multivariate elastic net
-  \item "joinet": Joinet stacked elastic net
-  \item "spls": Sparse partial least squares
-  \item "sgl": Sparse group lasso
-  \item "mtlasso": Multi-task lasso (L21 regularization)
-  \item "stacking": Super learner stacking of multiple methods
-  \item "graph_reg": Graph-regularized regression (requires similarity_matrix)
-  \item "univariate": Best of the univariate methods named in
-    \code{univariate_methods} (by default elastic net, BLUP and SuSiE)
-}}
+\item{method}{Method names to compare (see Details).}
 
-\item{similarity_matrix}{matrix, optional similarity matrix for graph_reg method.
-Can be created using \code{\link{similarity_from_gtf}} or
-\code{\link{create_similarity_from_exons}}. If NULL, graph_reg is skipped.}
+\item{similarity_matrix}{Isoform similarities for graph_reg. NULL skips
+this method.}
 
 \item{predict_nlambda}{int, number of lambdas in MRCE}
 
@@ -95,7 +82,7 @@ Can be created using \code{\link{similarity_from_gtf}} or
 
 \item{n.cores}{int, number of parallel cores}
 
-\item{tx_names}{vector, character vector of tx names - order of columns of Y}
+\item{tx_names}{Transcript names in Y column order.}
 
 \item{seed}{int, random seed}
 
@@ -111,38 +98,54 @@ Can be created using \code{\link{similarity_from_gtf}} or
 
 \item{sgl_nlambda}{int, lambda path length for multivariate_sgl}
 
-\item{shared_folds}{logical, give every method the same cross-validation
-folds (default TRUE), so that the cross-validated R2 compared across
-methods come from the same splits. The folds are those drawn by
-set.seed(seed) and caret::createFolds(1:N, k = nfolds,
-returnTrain = TRUE). FALSE lets each method draw its own, as before.}
+\item{shared_folds}{Use the same CV splits across methods (default TRUE).
+FALSE lets each method draw its own.}
 
-\item{folds}{optional folds to use instead: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. They override nfolds and shared_folds.}
+\item{folds}{Optional training indices per fold (list) or one fold label
+(1 to K) per sample. Overrides nfolds and shared_folds.}
 
-\item{univariate_methods}{character, the univariate methods the
-"univariate" method chooses among for each transcript: one or more of
-'enet' (\code{univariate_elasticnet}), 'blup' (\code{univariate_blup})
-and 'susie' (\code{univariate_susie}). The default is all three. Also
-applies to a single transcript, which is fitted by the univariate
-methods only.}
+\item{univariate_methods}{Candidates for each transcript: "enet", "blup",
+"susie" or a subset. Defaults to all three.}
+
+\item{cv_mode}{"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.}
 }
 \value{
 an isotwas_result. Its \code{comparison} table holds each method's
   cross-validated R-squared as the method reported it. Selection scores a
   model that selected no SNPs as described in Details, so a method can show
   the highest R-squared in \code{comparison} without being selected.
-  \code{univariate_methods} records the univariate fitters used, and
-  \code{nested_cv} that the scores are nested.
+  \code{univariate_methods} lists the univariate fitters used.
+  \code{cv_mode_requested} records the request. At the top level,
+  \code{cv_mode} and \code{nested_cv} report the driver's scoring mode.
 }
 \description{
-The function runs multivariate regression models for a set of transcripts
-and outputs the best model based on cross-validated R-squared.
+Supply sample-matched genotype and expression matrices. The best
+model for each transcript is chosen by cross-validated R-squared.
+Plain CV is the default. Use nested CV to evaluate tuning on outer folds.
 }
 \details{
-The best model per transcript is the which.max of cross-validated R-squared
-across methods. Under the default \code{r2_scale = 'coherent'}, every
+\strong{Methods.} A single transcript uses only univariate methods.
+For multiple transcripts, choose from:
+  \itemize{
+    \item "mrce_lasso": MRCE with lasso penalty
+    \item "multi_enet": Multivariate elastic net
+    \item "joinet": Joinet stacked elastic net
+    \item "spls": Sparse partial least squares
+    \item "sgl": Sparse group lasso
+    \item "mtlasso": Multi-task lasso (L21 regularization)
+    \item "stacking": Super learner stacking of multiple methods
+    \item "graph_reg": Graph-regularized regression (requires similarity_matrix)
+    \item "univariate": Best of the univariate methods named in
+      \code{univariate_methods} (by default elastic net, BLUP and SuSiE)
+  }
+Create graph similarities with \code{\link{similarity_from_gtf}} or
+\code{\link{create_similarity_from_exons}}.
+
+\strong{Scoring.} Plain CV reuses tuning predictions, which can give
+optimistic scores. Nested CV requires Gaussian outcomes for univariate
+elastic net. Both modes use the same supplied folds.
+Under the default \code{r2_scale = 'coherent'}, every
 method scores its cross-validated prediction the same way, by the adjusted
 R-squared of \code{lm(obs ~ pred)} (\code{r2_method = 'refit'} in the
 fitting functions). A prediction that is constant or not positively
@@ -150,12 +153,17 @@ correlated with expression scores 0 and its model is emptied. A model that
 selected no SNPs scores -Inf, and a transcript for which every model is
 empty is labelled NA.
 
-The cross-validated predictions are nested: in each fold, a method's
-tuning (its penalties and alpha, spls's K and eta, mrce_lasso's lambda and
-Omega, the stacking weights) is chosen by cross-validation within the
-fold's training samples, and that fit predicts the held-out samples. The
-weights are the fit to all samples. The Omegas that mrce_lasso chooses
-among are estimated once, from all samples' expression.
+\strong{Scope of nested CV.} Each outer training set tunes the method
+before predicting its holdout. Both modes fit final weights on all
+samples. Changing modes can change scores, the winning method and
+downstream transcript-to-gene weights. BLUP and SuSiE tune nothing
+across folds; joinet already refits within external folds. These three
+fitters record the mode in \code{cv_mode} but leave their own
+\code{nested_cv} flag FALSE because they add no outer loop.
+
+Neither mode independently validates the entire pipeline. MRCE selects
+among Omega candidates estimated from all samples. The transcript-to-gene
+model uses plain CV on the resulting predictions in either mode.
 
 \code{r2_scale = 'legacy'} reproduces the scoring rules of earlier
 versions. mrce_lasso, sgl, mtlasso, stacking and graph_reg score the

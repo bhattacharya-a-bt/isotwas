@@ -14,26 +14,23 @@
 #' @param nlambda int, number of lambda value for parameter selection
 #' @param parallel logical, whether to parallelize CV folds
 #' @param n.cores int, number of cores for parallelization
-#' @param r2_method character, how the cross-validated R-squared is scored:
-#'   "refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-#'   calc.r2() and the other methods use, or "oos", the direct out-of-sample
-#'   R-squared 1 - SS_res/SS_tot that this method used before.
-#'   compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.
-#'   The mean of this score across transcripts also chooses lambda.
+#' @param r2_method "refit" (default) uses adjusted R-squared from lm(obs ~
+#'   pred); "oos" uses 1 - SS_res/SS_tot. Mean score selects lambda.
 #' @param floor_r2 logical, clamp a negative R-squared to 0, as earlier
 #'   versions did. Default FALSE.
-#' @param fold_cache list or NULL, the Omega-independent quantities from an
-#'   internal helper, so that fits to several Omegas on the same X, Y, nfolds
-#'   and seed compute them once. Leave NULL.
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#' @details The cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses lambda by cross-validation within its own training
-#'   samples, and predicts its held-out samples with that fit. The weights are
-#'   the fit to all samples. Omega is taken as given; compute_isotwas() chooses
-#'   lambda and Omega together this way.
+#' @param fold_cache Internal cache shared across Omega candidates for the
+#'   same data and folds. Leave NULL.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
+#'
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
+#'
+#' @details
+#' In nested mode each outer training set selects lambda for the supplied
+#' Omega before predicting its holdout. Final weights use all samples. The
+#' driver also chooses among Omega candidates estimated once on all
+#' samples.
 #'
 #' @return an isotwas_model, with the lambda path in \code{lambda}, the chosen
 #'   value in \code{best_lambda}, and in \code{cv_r2} the cross-validated
@@ -57,9 +54,11 @@ compute_mrce = function(X,
                         r2_method = c("refit", "oos"),
                         floor_r2 = FALSE,
                         fold_cache = NULL,
-                        folds = NULL){
+                        folds = NULL,
+                        cv_mode = c("plain", "nested")){
 
   r2_method = match.arg(r2_method)
+  cv_mode = match.arg(cv_mode)
   # as given: each fold's refit draws its own lambda path when NULL
   lambda_given = lambda
 
@@ -253,8 +252,9 @@ compute_mrce = function(X,
   result$cv_r2 <- r2Mat
   result$coef <- matrix(final.model$Bhat, p, q,
                         dimnames = list(colnames(X), colnames(Y)))
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   result$nested_cv <- FALSE
+  result$cv_mode <- if (nested) "nested" else "plain"
 
   if (nested) {
     # lambda chosen on each fold's training samples (see nested_cv.R)
@@ -262,7 +262,7 @@ compute_mrce = function(X,
       compute_mrce(X_tr, Y_tr, lambda = lambda_given, nlambda = nlambda,
                    Omega = Omega, tol.in = tol.in, maxit.in = maxit.in,
                    verbose = FALSE, seed = s, r2_method = r2_method,
-                   floor_r2 = floor_r2, folds = foldid)$coef
+                   floor_r2 = floor_r2, folds = foldid, cv_mode = "plain")$coef
     }
     result = .nest_cv(result, X, Y, train.folds, refit, seed,
                       r2_method = r2_method, floor_r2 = floor_r2,
@@ -286,6 +286,9 @@ compute_mrce = function(X,
   if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
     old_seed <- get(".Random.seed", envir = globalenv())
     on.exit(assign(".Random.seed", old_seed, envir = globalenv()), add = TRUE)
+  } else {
+    on.exit(if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+      rm(".Random.seed", envir = globalenv()), add = TRUE)
   }
   n <- nrow(X)
   set.seed(seed)

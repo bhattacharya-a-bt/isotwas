@@ -17,7 +17,8 @@
 )
 }
 \description{
-Solves: min (1/2n)||Y - XB||²_F + λ₁α||B||₁ + λ₁(1-α)/2||B||²_F + λ_g/2 tr(B'BL)
+Minimize \eqn{\|Y-XB\|_F^2/(2n) + \lambda_1 \alpha \|B\|_1 +
+\lambda_1 (1-\alpha) \|B\|_F^2/2 + \lambda_g \mathrm{tr}(B'BL)/2}.
 }
 \details{
 Compiled; see .fit_graph_reg_r for the R reference it reproduces.

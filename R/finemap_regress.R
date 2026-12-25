@@ -95,8 +95,15 @@ finemap_regress <- function(X,
                                      clusters = total$id)
 
 
-    return(list(Coef = regression$coefficients,
-                SE = regression$std.error,
+    # terms with non-syntactic names, e.g. 1:123:A:G, come back in backticks
+    strip = function(est){
+        est = as.matrix(est)
+        rownames(est) = gsub('^`|`$','',rownames(est))
+        est
+    }
+
+    return(list(Coef = strip(regression$coefficients),
+                SE = strip(regression$std.error),
                 Error_Var = diag(cov(total[,1:G] - regression$fitted.values))))
 
 

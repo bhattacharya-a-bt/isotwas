@@ -24,6 +24,7 @@ isoform transcripts jointly"></head><body>
     <li><a class="dropdown-item" href="../articles/pipeline.html">Train an isoTWAS model</a></li>
     <li><a class="dropdown-item" href="../articles/stageassoc.html">Run isoTWAS associations</a></li>
   </ul></li>
+<li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
       </ul></div>
@@ -57,7 +58,9 @@ isoform transcripts jointly</p>
 <span>  par <span class="op">=</span> <span class="cn">F</span>,</span>
 <span>  n.cores <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  tx_names <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  <span class="va">seed</span></span>
+<span>  <span class="va">seed</span>,</span>
+<span>  folds <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  cv_mode <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"plain"</span>, <span class="st">"nested"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -82,7 +85,7 @@ isoform transcripts jointly</p>
 
 
 <dt id="arg-alpha">alpha<a class="anchor" aria-label="anchor" href="#arg-alpha"></a></dt>
-<dd><p>numeric, elastic net mixing parameter</p></dd>
+<dd><p>Reserved for compatibility. The fit compares 0, 0.5 and 1.</p></dd>
 
 
 <dt id="arg-nfolds">nfolds<a class="anchor" aria-label="anchor" href="#arg-nfolds"></a></dt>
@@ -108,10 +111,27 @@ isoform transcripts jointly</p>
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
 <dd><p>int, random seed</p></dd>
 
+
+<dt id="arg-folds">folds<a class="anchor" aria-label="anchor" href="#arg-folds"></a></dt>
+<dd><p>Optional training indices per fold (list) or one fold label
+(1 to K) per sample.</p></dd>
+
+
+<dt id="arg-cv-mode">cv_mode<a class="anchor" aria-label="anchor" href="#arg-cv-mode"></a></dt>
+<dd><p>"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>data frame of elastic net, lasso, and LMM based predictions</p>
+    <p>An isotwas_model with transcript weights and CV predictions.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>In nested mode each outer training set selects lambda and each
+transcript's alpha before predicting its holdout. Final weights use all
+samples. In plain mode each transcript's P-value uses the predictions
+for its winning alpha.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

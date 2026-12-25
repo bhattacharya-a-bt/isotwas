@@ -26,6 +26,7 @@ similar prediction weight vectors."></head><body>
     <li><a class="dropdown-item" href="../articles/pipeline.html">Train an isoTWAS model</a></li>
     <li><a class="dropdown-item" href="../articles/stageassoc.html">Run isoTWAS associations</a></li>
   </ul></li>
+<li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
       </ul></div>
@@ -65,7 +66,11 @@ similar prediction weight vectors.</p>
 <span>  verbose <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  seed <span class="op">=</span> <span class="fl">123</span>,</span>
 <span>  par <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  n.cores <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  n.cores <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  r2_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"refit"</span>, <span class="st">"oos"</span><span class="op">)</span>,</span>
+<span>  floor_r2 <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  folds <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  cv_mode <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"plain"</span>, <span class="st">"nested"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -82,9 +87,8 @@ similar prediction weight vectors.</p>
 
 
 <dt id="arg-similarity-matrix">similarity_matrix<a class="anchor" aria-label="anchor" href="#arg-similarity-matrix"></a></dt>
-<dd><p>matrix, q x q symmetric matrix of pairwise isoform
-similarities (e.g., Jaccard index of shared exons). Values should be &gt;= 0.
-If NULL, uses identity (no graph regularization, equivalent to lasso).</p></dd>
+<dd><p>Symmetric nonnegative isoform similarity matrix.
+NULL uses the identity (no graph penalty).</p></dd>
 
 
 <dt id="arg-lambda-">lambda1<a class="anchor" aria-label="anchor" href="#arg-lambda-"></a></dt>
@@ -139,6 +143,26 @@ If NULL, auto-generated.</p></dd>
 <dt id="arg-n-cores">n.cores<a class="anchor" aria-label="anchor" href="#arg-n-cores"></a></dt>
 <dd><p>int, number of cores for parallel processing. Default NULL (auto-detect).</p></dd>
 
+
+<dt id="arg-r-method">r2_method<a class="anchor" aria-label="anchor" href="#arg-r-method"></a></dt>
+<dd><p>"refit" (default) uses adjusted R-squared from lm(obs ~
+pred); "oos" uses 1 - SS_res/SS_tot.</p></dd>
+
+
+<dt id="arg-floor-r-">floor_r2<a class="anchor" aria-label="anchor" href="#arg-floor-r-"></a></dt>
+<dd><p>logical, clamp a negative R-squared to 0, as earlier
+versions did. Default FALSE.</p></dd>
+
+
+<dt id="arg-folds">folds<a class="anchor" aria-label="anchor" href="#arg-folds"></a></dt>
+<dd><p>Optional training indices per fold (list) or one fold label
+(1 to K) per sample.</p></dd>
+
+
+<dt id="arg-cv-mode">cv_mode<a class="anchor" aria-label="anchor" href="#arg-cv-mode"></a></dt>
+<dd><p>"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -156,6 +180,10 @@ $$L = D - S$$
 with D being the degree matrix (diagonal with row sums of S).</p>
 <p>The graph penalty encourages isoforms with high similarity to have similar
 coefficient vectors across SNPs.</p>
+
+<p>In nested mode each outer training set selects the L1 and graph
+penalties before predicting its holdout. Final weights use all samples.</p>
+
 
 <p>The similarity matrix encodes prior knowledge about isoform relationships.
 For isoform-level TWAS, this is typically derived from shared exon structure:

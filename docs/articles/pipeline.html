@@ -38,6 +38,7 @@
     <li><a class="dropdown-item" href="../articles/stageassoc.html">Run isoTWAS associations</a></li>
   </ul>
 </li>
+<li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul>
 <ul class="navbar-nav">
 <li class="nav-item"><form class="form-inline" role="search">
@@ -219,9 +220,18 @@ isoform</td>
 <div class="section level2">
 <h2 id="training-a-model">Training a Model<a class="anchor" aria-label="anchor" href="#training-a-model"></a>
 </h2>
-<p>Now, we can train the model using the <code><a href="../reference/compute_isotwas.html">compute_isotwas()</a></code>
-function. Make sure the SNP matrix has clear labels for the SNP
-identifiers that are relevant to your study.</p>
+<p>Use matching sample order for genotypes and expression. Label the
+genotype columns with unique SNP IDs. Save the counted and other alleles
+for every training SNP, including SNPs that receive zero weight. The
+default association permutation test needs the full eligible cis
+window.</p>
+<p><code><a href="../reference/compute_isotwas.html">compute_isotwas()</a></code> defaults to
+<code>cv_mode = "plain"</code>. It scores held-out predictions from
+tuning, which can give optimistic scores. Choose <code>"nested"</code>
+to repeat tuning within each outer training fold. This takes more time
+and can change which model wins. MRCE still estimates its candidate
+precision matrices on all samples, and transcript-to-gene fitting uses
+plain CV.</p>
 <p>The function now provides detailed progress output by default
 (<code>verbose = TRUE</code>), showing:</p>
 <ul>
@@ -244,6 +254,7 @@ identifiers that are relevant to your study.</p>
 <span>  id <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">rownames</a></span><span class="op">(</span><span class="va">isoform_mat_rep</span><span class="op">)</span>,</span>
 <span>  omega_est <span class="op">=</span> <span class="st">'replicates'</span>,</span>
 <span>  omega_nlambda <span class="op">=</span> <span class="fl">5</span>,</span>
+<span>  cv_mode <span class="op">=</span> <span class="st">"plain"</span>,</span>
 <span>  nfolds <span class="op">=</span> <span class="fl">5</span>,</span>
 <span>  verbose <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  seed <span class="op">=</span> <span class="fl">1789</span>,</span>
@@ -351,19 +362,42 @@ comparison).</p></li>
 <span><span class="va">isotwas_model</span><span class="op">$</span><span class="va">best_models</span></span>
 <span></span>
 <span><span class="co"># Access individual transcript results</span></span>
-<span><span class="va">isotwas_model</span><span class="op">$</span><span class="va">best_models</span><span class="op">$</span><span class="va">Isoform1</span><span class="op">$</span><span class="va">r2</span></span>
-<span><span class="va">isotwas_model</span><span class="op">$</span><span class="va">best_models</span><span class="op">$</span><span class="va">Isoform1</span><span class="op">$</span><span class="va">weights</span></span>
+<span><span class="va">isotwas_model</span><span class="op">$</span><span class="va">best_models</span><span class="op">$</span><span class="va">transcripts</span><span class="op">[[</span><span class="fl">1</span><span class="op">]</span><span class="op">]</span><span class="op">$</span><span class="va">r2</span></span>
+<span><span class="va">isotwas_model</span><span class="op">$</span><span class="va">best_models</span><span class="op">$</span><span class="va">transcripts</span><span class="op">[[</span><span class="fl">1</span><span class="op">]</span><span class="op">]</span><span class="op">$</span><span class="va">weights</span></span>
+<span><span class="va">isotwas_model</span><span class="op">$</span><span class="va">cv_mode</span></span>
 <span></span>
 <span><span class="co"># Get the full weight matrix</span></span>
 <span><span class="va">weight_mat</span> <span class="op">=</span> <span class="fu"><a href="../reference/get_weight_matrix.html">get_weight_matrix</a></span><span class="op">(</span><span class="va">isotwas_model</span><span class="op">$</span><span class="va">best_models</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
-<h2 id="converting-the-model">Converting the Model<a class="anchor" aria-label="anchor" href="#converting-the-model"></a>
+<h2 id="attach-alleles-before-association-testing">Attach alleles before association testing<a class="anchor" aria-label="anchor" href="#attach-alleles-before-association-testing"></a>
+</h2>
+<p>Fitted weights contain SNP IDs and coefficients. Build
+<code>training_map</code> from the original genotype metadata with
+columns <code>SNP</code>, <code>counted</code> and <code>other</code>.
+Verify which allele the dosage counts. Column names in older releases
+can be misleading.</p>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/stopifnot.html" class="external-link">stopifnot</a></span><span class="op">(</span><span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/duplicated.html" class="external-link">anyDuplicated</a></span><span class="op">(</span><span class="va">training_map</span><span class="op">$</span><span class="va">SNP</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">annotated</span> <span class="op">&lt;-</span> <span class="va">isotwas_model</span><span class="op">$</span><span class="va">best_models</span></span>
+<span><span class="va">annotated</span><span class="op">$</span><span class="va">transcripts</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">lapply</a></span><span class="op">(</span><span class="va">annotated</span><span class="op">$</span><span class="va">transcripts</span>, <span class="kw">function</span><span class="op">(</span><span class="va">tx</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="va">i</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/match.html" class="external-link">match</a></span><span class="op">(</span><span class="va">tx</span><span class="op">$</span><span class="va">weights</span><span class="op">$</span><span class="va">SNP</span>, <span class="va">training_map</span><span class="op">$</span><span class="va">SNP</span><span class="op">)</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/stopifnot.html" class="external-link">stopifnot</a></span><span class="op">(</span><span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/NA.html" class="external-link">anyNA</a></span><span class="op">(</span><span class="va">i</span><span class="op">)</span><span class="op">)</span></span>
+<span>  <span class="va">tx</span><span class="op">$</span><span class="va">weights</span><span class="op">$</span><span class="va">ALT</span> <span class="op">&lt;-</span> <span class="va">training_map</span><span class="op">$</span><span class="va">counted</span><span class="op">[</span><span class="va">i</span><span class="op">]</span></span>
+<span>  <span class="va">tx</span><span class="op">$</span><span class="va">weights</span><span class="op">$</span><span class="va">REF</span> <span class="op">&lt;-</span> <span class="va">training_map</span><span class="op">$</span><span class="va">other</span><span class="op">[</span><span class="va">i</span><span class="op">]</span></span>
+<span>  <span class="va">tx</span></span>
+<span><span class="op">}</span><span class="op">)</span></span></code></pre></div>
+<p>Pass <code>annotated</code> to <code><a href="../reference/burdenTest_all.html">burdenTest_all()</a></code>. Save
+the training SNP order and dosage correlations separately. See <a href="stageassoc.html">Run isoTWAS associations</a> for the window
+inputs and the explicit selected-SNP option.</p>
+</div>
+<div class="section level2">
+<h2 id="converting-a-legacy-model">Converting a legacy model<a class="anchor" aria-label="anchor" href="#converting-a-legacy-model"></a>
 </h2>
 <p>We can convert the model from a list to a tibble or data.frame using
 <code><a href="../reference/convert_model.html">convert_model()</a></code>:</p>
 <p>Let’s take a look at what a sample model looks like:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">model_isotwas</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/readRDS.html" class="external-link">readRDS</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"extdata"</span>, <span class="st">"model_example.RDS"</span>, package <span class="op">=</span> <span class="st">"isotwas"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/class.html" class="external-link">class</a></span><span class="op">(</span><span class="va">model_isotwas</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "list"</span></span>
@@ -505,7 +539,7 @@ models for each isoform.</p>
 <p>We can convert this model from a list to a <code>tibble</code> using
 the <code><a href="../reference/convert_model.html">convert_model()</a></code> function. Make sure you have an
 annotation object to have position and REF/ALT allele information.</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">model_tsv</span> <span class="op">=</span> <span class="fu"><a href="../reference/convert_model.html">convert_model</a></span><span class="op">(</span><span class="va">model_isotwas</span>,</span>
 <span>                          snp_annot <span class="op">=</span> <span class="va">snps</span><span class="op">$</span><span class="va">map</span>,</span>
 <span>                          snp_var <span class="op">=</span> <span class="st">'marker.ID'</span><span class="op">)</span></span>

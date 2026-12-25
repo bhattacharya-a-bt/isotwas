@@ -20,21 +20,19 @@
 #' @param seed int, random seed
 #' @param par logical, use parallel processing for CV folds
 #' @param n.cores int, number of cores for parallel processing
-#' @param r2_method character, how the cross-validated R-squared is scored:
-#'   "refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-#'   calc.r2() and the other methods use, or "oos", the direct out-of-sample
-#'   R-squared 1 - SS_res/SS_tot that this method used before.
-#'   compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.
+#' @param r2_method "refit" (default) uses adjusted R-squared from lm(obs ~
+#'   pred); "oos" uses 1 - SS_res/SS_tot.
 #' @param floor_r2 logical, clamp a negative R-squared to 0, as earlier
 #'   versions did. Default FALSE.
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#' @details The cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses the penalty by cross-validation within its own training
-#'   samples, and predicts its held-out samples with that fit. The weights are
-#'   the fit to all samples.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
+#'
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
+#'
+#' @details
+#' In nested mode each outer training set selects the penalty before
+#' predicting its holdout. Final weights use all samples.
 #'
 #' @return isotwas_model object
 #'
@@ -52,7 +50,9 @@ multivariate_sgl <- function(X,
                               n.cores = 1,
                               r2_method = c("refit", "oos"),
                               floor_r2 = FALSE,
-                              folds = NULL) {
+                              folds = NULL,
+                              cv_mode = c("plain", "nested")) {
+                              cv_mode <- match.arg(cv_mode)
 
   r2_method <- match.arg(r2_method)
   set.seed(seed)
@@ -165,14 +165,14 @@ multivariate_sgl <- function(X,
     B_final <- B_final / X_sds
   }
 
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   if (nested) {
     # The penalty chosen on each fold's training samples (see nested_cv.R)
     refit <- function(X_tr, Y_tr, foldid, s) {
       multivariate_sgl(X_tr, Y_tr, alpha = alpha, nlambda = nlambda,
                        lambda_min_ratio = lambda_min_ratio,
                        standardize = standardize, seed = s,
-                       r2_method = r2_method, folds = foldid)$coef
+                       r2_method = r2_method, folds = foldid, cv_mode = "plain")$coef
     }
     final_preds <- .nested_cv_pred(X, Y, cv_folds, refit, seed,
                                    par = par, n.cores = n.cores)
@@ -242,6 +242,7 @@ multivariate_sgl <- function(X,
   result$lambda_seq <- lambda_seq
 
   result$nested_cv <- nested
+  result$cv_mode <- if (nested) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 
   return(result)
@@ -373,6 +374,8 @@ multivariate_sgl <- function(X,
 #' @param par logical, use parallel processing for CV folds
 #' @param n.cores int, number of cores for parallel processing
 #'
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
 #' @return isotwas_model object with best alpha and lambda
 #'
 #' @export
@@ -384,7 +387,10 @@ multivariate_sgl_cv <- function(X,
                                  verbose = FALSE,
                                  seed = 123,
                                  par = FALSE,
-                                 n.cores = 1) {
+                                 n.cores = 1,
+                                 cv_mode = c("plain", "nested")) {
+
+  cv_mode <- match.arg(cv_mode)
 
   best_mse <- Inf
  best_model <- NULL
@@ -400,7 +406,8 @@ multivariate_sgl_cv <- function(X,
       verbose = FALSE,
       seed = seed,
       par = par,
-      n.cores = n.cores
+      n.cores = n.cores,
+      cv_mode = cv_mode
     )
 
     # Compute mean MSE from CV predictions

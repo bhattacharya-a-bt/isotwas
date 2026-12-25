@@ -19,7 +19,8 @@
   n.cores = 1,
   r2_method = c("refit", "oos"),
   floor_r2 = FALSE,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \description{

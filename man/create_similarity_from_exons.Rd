@@ -20,7 +20,7 @@ symmetric similarity matrix
 }
 \description{
 Helper function to create an isoform similarity matrix based on shared exons.
-Uses Jaccard similarity: |A ∩ B| / |A ∪ B|
+Jaccard similarity divides the size of the intersection by the size of the union.
 }
 \details{
 Methods:

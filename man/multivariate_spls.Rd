@@ -13,7 +13,8 @@ multivariate_spls(
   par,
   n.cores,
   seed,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -33,21 +34,20 @@ multivariate_spls(
 
 \item{seed}{int, random seed}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.}
+\item{folds}{Optional training indices per fold (list) or one fold label
+(1 to K) per sample.}
+
+\item{cv_mode}{"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.}
 }
 \value{
-spls models
+An isotwas_model with transcript weights and CV predictions.
 }
 \description{
 The function trains multivariate spls for all
 isoform transcripts jointly
 }
 \details{
-The cross-validated R-squared comes from nested cross-validation:
-  each fold chooses K (at most 3) and eta by cross-validation within its own
-  training samples, and predicts its held-out samples with that fit. The
-  weights are the fit to all samples.
+In nested mode each outer training set selects K (up to 3) and eta
+before predicting its holdout. Final weights use all samples.
 }

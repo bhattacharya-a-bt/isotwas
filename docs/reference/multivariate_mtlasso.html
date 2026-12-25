@@ -26,6 +26,7 @@ using L21 regularization (row sparsity on the coefficient matrix)."></head><body
     <li><a class="dropdown-item" href="../articles/pipeline.html">Train an isoTWAS model</a></li>
     <li><a class="dropdown-item" href="../articles/stageassoc.html">Run isoTWAS associations</a></li>
   </ul></li>
+<li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
       </ul></div>
@@ -64,7 +65,11 @@ using L21 regularization (row sparsity on the coefficient matrix).</p>
 <span>  seed <span class="op">=</span> <span class="fl">123</span>,</span>
 <span>  par <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  n.cores <span class="op">=</span> <span class="fl">1</span>,</span>
-<span>  backend <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"fast"</span>, <span class="st">"rmtl"</span><span class="op">)</span></span>
+<span>  backend <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"fast"</span>, <span class="st">"rmtl"</span><span class="op">)</span>,</span>
+<span>  r2_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"refit"</span>, <span class="st">"oos"</span><span class="op">)</span>,</span>
+<span>  floor_r2 <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  folds <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  cv_mode <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"plain"</span>, <span class="st">"nested"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -81,10 +86,8 @@ using L21 regularization (row sparsity on the coefficient matrix).</p>
 
 
 <dt id="arg-regularization">regularization<a class="anchor" aria-label="anchor" href="#arg-regularization"></a></dt>
-<dd><p>character, type of multi-task regularization:</p><ul><li><p>"L21": L2,1 norm (row sparsity) - same SNPs selected across isoforms</p></li>
-<li><p>"Trace": trace norm (low-rank) - isoforms share latent structure (RMTL only)</p></li>
-<li><p>"Lasso": standard lasso applied jointly (RMTL only)</p></li>
-</ul></dd>
+<dd><p>Penalty: "L21" selects shared SNPs, "Trace" fits a
+low-rank model, and "Lasso" fits a joint lasso.</p></dd>
 
 
 <dt id="arg-lambda">lambda<a class="anchor" aria-label="anchor" href="#arg-lambda"></a></dt>
@@ -133,14 +136,34 @@ If NULL, automatically generates a sequence.</p></dd>
 
 
 <dt id="arg-backend">backend<a class="anchor" aria-label="anchor" href="#arg-backend"></a></dt>
-<dd><p>character, implementation to use:</p><ul><li><p>"fast": Custom fast implementation optimized for shared X (default)</p></li>
-<li><p>"rmtl": Use RMTL package (slower, but supports Trace/Lasso regularization)</p></li>
-</ul></dd>
+<dd><p>Use "fast" for L21 (default). Trace and Lasso require
+"rmtl".</p></dd>
+
+
+<dt id="arg-r-method">r2_method<a class="anchor" aria-label="anchor" href="#arg-r-method"></a></dt>
+<dd><p>"refit" (default) uses adjusted R-squared from lm(obs ~
+pred); "oos" uses 1 - SS_res/SS_tot.</p></dd>
+
+
+<dt id="arg-floor-r-">floor_r2<a class="anchor" aria-label="anchor" href="#arg-floor-r-"></a></dt>
+<dd><p>logical, clamp a negative R-squared to 0, as earlier
+versions did. Default FALSE.</p></dd>
+
+
+<dt id="arg-folds">folds<a class="anchor" aria-label="anchor" href="#arg-folds"></a></dt>
+<dd><p>Optional training indices per fold (list) or one fold label
+(1 to K) per sample. The rmtl backend draws its own.</p></dd>
+
+
+<dt id="arg-cv-mode">cv_mode<a class="anchor" aria-label="anchor" href="#arg-cv-mode"></a></dt>
+<dd><p>"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>isotwas_model object containing:</p><ul><li><p>transcripts: list of transcript_model objects with weights, R2, pvalues</p></li>
+    <p>isotwas_model object containing:</p><ul><li><p>transcripts: list of transcript_model objects with weights, R2,
+      pvalues and the regularization each was fitted with</p></li>
 <li><p>best_lambda: optimal lambda from CV</p></li>
 <li><p>regularization: type of regularization used</p></li>
 </ul></div>
@@ -149,6 +172,10 @@ If NULL, automatically generates a sequence.</p></dd>
     <p>The L21 penalty enforces that the same SNPs are selected or excluded across
 all isoforms, which is appropriate when SNPs are expected to have shared
 effects on multiple isoforms of the same gene.</p>
+
+<p>In nested mode each outer training set selects lambda before predicting
+its holdout. Final weights use all samples.</p>
+
 
 <p>The L21 regularization solves:
 $$\min_W \frac{1}{2n}||Y - XW||_F^2 + \lambda ||W||_{2,1}$$</p>

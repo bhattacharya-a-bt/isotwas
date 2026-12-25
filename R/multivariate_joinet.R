@@ -15,18 +15,17 @@
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param seed int, random seed
 #' @param nfolds.int int, folds for joinet's inner cross-validation.
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#'   They are the external folds; the inner folds are drawn within them.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample. Sets external folds only.
+#' @param cv_mode "plain" (default) and "nested" both refit and tune joinet
+#'   inside each external training fold.
 #'
 #' @details
 #' joinet is the most expensive method at moderate transcript counts, and most
 #' of that time is its inner cross-validation. Lowering \code{nfolds.int} is
 #' the first way to make it cheaper.
 #'
-#' @return data frame of elastic net, lasso, and LMM based predictions
+#' @return An isotwas_model with transcript weights and CV predictions.
 #'
 #' @importFrom pbapply pbapply
 #' @importFrom tibble tibble
@@ -46,7 +45,9 @@ multivariate_joinet <- function(X,
                                 tx_names = NULL,
                                 seed,
                                 nfolds.int = 10,
-                                folds = NULL){
+                                folds = NULL,
+                                cv_mode = c("plain", "nested")){
+                                cv_mode <- match.arg(cv_mode)
 
   if (!is.null(colnames(Y))){
     tx_names = colnames(Y)
@@ -108,6 +109,8 @@ multivariate_joinet <- function(X,
     n_snps = ncol(X)
   )
 
+  result$nested_cv <- FALSE
+  result$cv_mode <- if (.cv_nested(cv_mode)) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 
   return(result)

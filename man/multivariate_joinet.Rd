@@ -17,7 +17,8 @@ multivariate_joinet(
   tx_names = NULL,
   seed,
   nfolds.int = 10,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -45,14 +46,14 @@ multivariate_joinet(
 
 \item{nfolds.int}{int, folds for joinet's inner cross-validation.}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.
-They are the external folds; the inner folds are drawn within them.}
+\item{folds}{Optional training indices per fold (list) or one fold label
+(1 to K) per sample. Sets external folds only.}
+
+\item{cv_mode}{"plain" (default) and "nested" both refit and tune joinet
+inside each external training fold.}
 }
 \value{
-data frame of elastic net, lasso, and LMM based predictions
+An isotwas_model with transcript weights and CV predictions.
 }
 \description{
 The function trains multivariate elastic net models for all

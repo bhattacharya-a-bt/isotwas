@@ -31,10 +31,10 @@
 #'   columns of \code{Y}; ignored if \code{Y} has column names
 #' @param seed int, random seed for drawing the folds when \code{folds} is
 #'   \code{NULL}
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed};
-#'   compute_isotwas passes every method the same folds.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
+#' @param cv_mode "plain" (default) and "nested" both re-estimate REML
+#'   variances within each fold.
 #'
 #' @return an \code{isotwas_model} (see \code{\link{create_isotwas_model}})
 #'   with, for each transcript, the SNP weights on the scale of \code{X}, the
@@ -57,7 +57,9 @@ univariate_blup <- function(X,
                             n.cores = NULL,
                             tx_names = NULL,
                             seed,
-                            folds = NULL){
+                            folds = NULL,
+                            cv_mode = c("plain", "nested")){
+                            cv_mode <- match.arg(cv_mode)
 
     if (!is.null(colnames(Y))){
         tx_names = colnames(Y)
@@ -131,6 +133,8 @@ univariate_blup <- function(X,
       n_snps = ncol(X)
     )
 
+    result$nested_cv <- FALSE
+    result$cv_mode <- if (.cv_nested(cv_mode)) "nested" else "plain"
     result <- .drop_null_fits(result, Y)
 
     return(result)

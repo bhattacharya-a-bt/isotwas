@@ -24,6 +24,7 @@ of alpha and lambda via cross-validation."></head><body>
     <li><a class="dropdown-item" href="../articles/pipeline.html">Train an isoTWAS model</a></li>
     <li><a class="dropdown-item" href="../articles/stageassoc.html">Run isoTWAS associations</a></li>
   </ul></li>
+<li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
       </ul><ul class="navbar-nav"><li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="../search.json"></form></li>
       </ul></div>
@@ -55,7 +56,8 @@ of alpha and lambda via cross-validation.</p>
 <span>  verbose <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  seed <span class="op">=</span> <span class="fl">123</span>,</span>
 <span>  par <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  n.cores <span class="op">=</span> <span class="fl">1</span></span>
+<span>  n.cores <span class="op">=</span> <span class="fl">1</span>,</span>
+<span>  cv_mode <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"plain"</span>, <span class="st">"nested"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -97,6 +99,11 @@ of alpha and lambda via cross-validation.</p>
 
 <dt id="arg-n-cores">n.cores<a class="anchor" aria-label="anchor" href="#arg-n-cores"></a></dt>
 <dd><p>int, number of cores for parallel processing</p></dd>
+
+
+<dt id="arg-cv-mode">cv_mode<a class="anchor" aria-label="anchor" href="#arg-cv-mode"></a></dt>
+<dd><p>"plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.</p></dd>
 
 </dl></div>
     <div class="section level2">

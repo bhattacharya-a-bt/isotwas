@@ -16,7 +16,8 @@ univariate_susie(
   n.cores = NULL,
   tx_names = NULL,
   seed,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -42,13 +43,14 @@ univariate_susie(
 
 \item{seed}{int, random seed}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.}
+\item{folds}{Optional training indices per fold (list) or one fold label
+(1 to K) per sample.}
+
+\item{cv_mode}{"plain" (default) and "nested" give the same scores. SuSiE
+tunes nothing across folds.}
 }
 \value{
-data frame of elastic net, lasso, and LMM based predictions
+An isotwas_model with transcript weights and CV predictions.
 }
 \description{
 The function trains unvariate SuSiE models individually for all

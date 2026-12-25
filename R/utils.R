@@ -16,6 +16,31 @@ isotwas_methods <- function() {
       'sgl', 'mtlasso', 'stacking', 'graph_reg', 'univariate')
 }
 
+#' Run an expression with the caller's RNG state restored on exit
+#'
+#' Restores \code{.Random.seed} when one existed, and removes it when none
+#' did, including when \code{expr} errors. (Restoring only when a seed
+#' existed would leak a freshly created \code{.Random.seed} into a caller
+#' that had none.)
+#'
+#' @param expr expression to evaluate
+#' @return the value of \code{expr}
+#'
+#' @noRd
+.with_saved_rng <- function(expr) {
+    had <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+    old <- if (had) get(".Random.seed", envir = globalenv()) else NULL
+    on.exit({
+        if (had) {
+            assign(".Random.seed", old, envir = globalenv())
+        } else if (exists(".Random.seed", envir = globalenv(),
+                           inherits = FALSE)) {
+            rm(".Random.seed", envir = globalenv())
+        }
+    }, add = TRUE)
+    expr
+}
+
 #' mclapply with reproducible, core-count-independent per-job seeds
 #'
 #' Each job gets its own seed drawn from \code{seed}, so results do not depend
@@ -32,20 +57,15 @@ isotwas_methods <- function() {
 #'
 #' @noRd
 .mclapply_seeded <- function(X, FUN, ..., mc.cores = 1L, seed) {
+    .with_saved_rng({
+        set.seed(seed)
+        job_seeds <- sample.int(.Machine$integer.max, length(X))
 
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-        old_seed <- get(".Random.seed", envir = globalenv())
-        on.exit(assign(".Random.seed", old_seed, envir = globalenv()),
-                add = TRUE)
-    }
-
-    set.seed(seed)
-    job_seeds <- sample.int(.Machine$integer.max, length(X))
-
-    parallel::mclapply(seq_along(X), function(k) {
-        set.seed(job_seeds[k])
-        FUN(X[[k]], ...)
-    }, mc.cores = mc.cores)
+        parallel::mclapply(seq_along(X), function(k) {
+            set.seed(job_seeds[k])
+            FUN(X[[k]], ...)
+        }, mc.cores = mc.cores)
+    })
 }
 
 calc.mse <- function(obs, pred){
@@ -214,10 +234,8 @@ get_best <- function(list_mods, G = G, empty_r2 = -Inf){
 #'
 #' @param model_list List of isotwas_model objects
 #' @param G Number of transcripts
-#' @param empty_r2 numeric, the score given to a model that selected no SNPs,
-#'   or to a transcript absent from a model. With the default -Inf, a
-#'   transcript for which every model is empty is labelled NA; earlier versions
-#'   used 0.
+#' @param empty_r2 Score for empty or missing models. With -Inf, transcripts
+#'   with no usable model have no winner.
 #'
 #' @return An isotwas_model with the best model per transcript
 get_best_isotwas <- function(model_list, G, empty_r2 = -Inf) {
@@ -341,20 +359,16 @@ cluster_weight = function(x){
 #' @return an isotwas_folds object (see .as_folds)
 #' @noRd
 .isotwas_folds <- function(n, nfolds, seed) {
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-        old_seed <- get(".Random.seed", envir = globalenv())
-        on.exit(assign(".Random.seed", old_seed, envir = globalenv()),
-                add = TRUE)
-    }
-    set.seed(seed)
-    .as_folds(caret::createFolds(1:n, k = nfolds, returnTrain = TRUE), n)
+    .with_saved_rng({
+        set.seed(seed)
+        .as_folds(caret::createFolds(1:n, k = nfolds, returnTrain = TRUE), n)
+    })
 }
 
 #' Normalise user- or compute_isotwas-supplied folds
 #'
-#' @param folds NULL; a list with one vector of training-row indices per
-#'   fold (as caret::createFolds(returnTrain = TRUE) gives); a vector of fold
-#'   labels 1..K, one per row; or an isotwas_folds object
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample. Also accepts an isotwas_folds object.
 #' @param n number of rows
 #' @return NULL, or an isotwas_folds list(train, foldid, nfolds): train as
 #'   given (or which(foldid != k)), foldid[i] the fold row i is held out in

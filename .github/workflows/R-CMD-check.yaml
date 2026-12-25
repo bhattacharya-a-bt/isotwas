@@ -38,7 +38,13 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck, any::testthat, any::withr
+          # BiocParallel 1.44/1.46 fails to compile with BH 1.93.
+          # Remove the CI pin once both R versions build with current BH.
+          extra-packages: |
+            any::rcmdcheck
+            any::testthat
+            any::withr
+            BH=url::https://cran.r-project.org/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2

@@ -7,24 +7,26 @@
 #' @param Y matrix, matrix of G isoform expression across columns
 #' @param Omega matrix, precision matrix of Y
 #' @param scale logical, T/F to scale Y by Omega
-#' @param alpha numeric, elastic net mixing parameter
+#' @param alpha Reserved for compatibility. The fit compares 0, 0.5 and 1.
 #' @param nfolds int, number of CV folds
 #' @param verbose logical
 #' @param par logical, uses mclapply to parallelize model fit
 #' @param n.cores int, number of parallel cores
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param seed int, random seed
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#'   All three alphas then use these folds.
-#' @details The cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses lambda and each transcript's alpha by cross-validation
-#'   within its own training samples, and predicts its held-out samples with
-#'   that fit. The weights are the fit to all samples.
+#' @param folds Optional training indices per fold (list) or one fold label
+#'   (1 to K) per sample.
 #'
-#' @return data frame of elastic net, lasso, and LMM based predictions
+#' @param cv_mode "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
+#'
+#' @details
+#' In nested mode each outer training set selects lambda and each
+#' transcript's alpha before predicting its holdout. Final weights use all
+#' samples. In plain mode each transcript's P-value uses the predictions
+#' for its winning alpha.
+#'
+#' @return An isotwas_model with transcript weights and CV predictions.
 #'
 #' @importFrom glmnet cv.glmnet
 #' @importFrom doParallel registerDoParallel
@@ -44,7 +46,9 @@ multivariate_elasticnet <- function(X,
                                     n.cores = NULL,
                                     tx_names = NULL,
                                     seed,
-                                    folds = NULL){
+                                    folds = NULL,
+                                    cv_mode = c("plain", "nested")){
+                                    cv_mode <- match.arg(cv_mode)
 
     if (!is.null(colnames(Y))){
         tx_names = colnames(Y)
@@ -115,15 +119,18 @@ multivariate_elasticnet <- function(X,
     r2_mat[2,] = r2.vec_5
     r2_mat[3,] = r2.vec_1
 
-    P = sapply(1:ncol(Y),function(x){
-      cor.test(Y[,x], pred_5[,x])$p.value
-    })
-
     r2_best = vector('numeric',length = ncol(Y))
     best_alpha = vector('numeric',length = ncol(Y))
     for (t in 1:length(r2_best)){
       r2_best[t] = max(r2_mat[,t])
       best_alpha[t] = rownames(r2_mat)[which.max(r2_mat[,t])]
+    }
+
+    # Use each transcript's winning alpha; constant predictions carry no signal.
+    pred_pvalue = function(obs, pred) {
+      sdo = stats::sd(obs); sdp = stats::sd(pred)
+      if (!is.finite(sdo) || !is.finite(sdp) || sdo == 0 || sdp == 0) 1
+      else stats::cor.test(obs, pred)$p.value
     }
 
     # Build output using isotwas_model class
@@ -160,7 +167,7 @@ multivariate_elasticnet <- function(X,
           transcript_id = tx_name,
           weights = weights,
           r2 = r2_best[i],
-          pvalue = P[i],
+          pvalue = pred_pvalue(as.numeric(Y[, i]), best_pred),
           predicted = best_pred
         )
     }
@@ -172,8 +179,9 @@ multivariate_elasticnet <- function(X,
       n_snps = ncol(X)
     )
     result$coef <- coef_mat
-    nested <- .nesting_on()
+    nested <- .cv_nested(cv_mode)
     result$nested_cv <- FALSE
+    result$cv_mode <- if (nested) "nested" else "plain"
 
     if (nested) {
         # lambda and alpha chosen on each fold's training samples (see
@@ -182,7 +190,7 @@ multivariate_elasticnet <- function(X,
                 else folds$train
         refit = function(X_tr, Y_tr, foldid, s) {
             multivariate_elasticnet(X_tr, Y_tr, Omega = Omega, scale = FALSE,
-                                    verbose = FALSE, seed = s, folds = foldid)$coef
+                                    verbose = FALSE, seed = s, folds = foldid, cv_mode = "plain")$coef
         }
         result = .nest_cv(result, X, Ym, train, refit, seed,
                           par = par, n.cores = n.cores)
