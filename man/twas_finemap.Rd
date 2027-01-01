@@ -2,7 +2,7 @@
 % Please edit documentation in R/twas_finemap.R
 \name{twas_finemap}
 \alias{twas_finemap}
-\title{FOCUS-like gene-level finemapping}
+\title{Fine-map transcript associations at one locus}
 \usage{
 twas_finemap(
   res.df,
@@ -11,7 +11,10 @@ twas_finemap(
   V,
   max_enum = 3,
   cutoff = 0.9,
-  verbose = F
+  verbose = F,
+  intercept = TRUE,
+  prior_chisq = 40,
+  prb = 0.001
 )
 }
 \arguments{
@@ -23,15 +26,39 @@ twas_finemap(
 
 \item{V}{matrix, LD matrix in the same order as Omega}
 
-\item{max_enum}{numeric, max number of causals in the credible set}
+\item{max_enum}{int, maximum transcripts per configuration. Zero fits only the null.}
 
-\item{cutoff}{numeric, proportion of posterior explained by credible set}
+\item{cutoff}{numeric, posterior mass target in \eqn{(0,1]}.}
 
-\item{verbose}{logical, verbose}
+\item{verbose}{logical, print posterior diagnostics.}
+
+\item{intercept}{logical, fit a common SNP effect with \code{\link{get_resid}}.}
+
+\item{prior_chisq}{numeric, total prior effect variance per nonempty configuration.}
+
+\item{prb}{numeric, prior inclusion probability per transcript.}
 }
 \value{
-data frame of res.df with pips and whether isoform is in credible set
+Input rows sorted by decreasing \code{pip}, with \code{in_cred_set},
+  \code{null_posterior}, \code{included_mass} and \code{null_in_cred_set}.
 }
 \description{
-The function runs probabilistic finemapping on the gene/isoform-level
+Estimate transcript posterior inclusion probabilities and a credible set.
+}
+\details{
+Match weight columns to input rows by position. Calculate Z-scores with
+the same SNPs, allele coding and LD, retaining at least seven significant
+digits. Small rounding errors can be corrected for singular correlations.
+The returned score column keeps its original name and values. Remove
+predictors with no genetic variance before computing the scores.
+The default adjustment fits the intercept and scores residuals using the
+original correlation. This approximation depends on allele coding and can
+remove shared signal. Compare with \code{intercept = FALSE}.
+
+Probabilities are conditional on the enumerated configurations (at most
+one million). Keep configurations in descending probability through the
+group reaching the cutoff, including ties and the null. Their total
+probability is \code{included_mass}. The union of their transcripts can
+exceed \code{max_enum} or be empty. Each PIP sums configuration probabilities
+for one transcript, so PIPs can sum to more than one.
 }

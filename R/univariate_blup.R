@@ -7,16 +7,14 @@
 #' \eqn{y = 1 b + X u + e}{y = 1 b + X u + e}, where
 #' \eqn{u \sim N(0, \sigma^2_u I)}{u ~ N(0, s2u I)},
 #' \eqn{e \sim N(0, \sigma^2_e I)}{e ~ N(0, s2e I)} and the two variances
-#' are estimated by REML, as
-#' \code{rrBLUP::mixed.solve(y, Z = X, K = diag(ncol(X)))} would fit it.
-#' Every SNP keeps a nonzero weight, except monomorphic ones.
+#' are estimated by REML. Monomorphic SNPs receive zero weight.
 #'
 #' Models trained with isotwas 2.0.0 or earlier used a different prior, so
 #' their weights differ; see NEWS for how to reproduce them.
 #'
-#' @param X matrix of SNP dosages, samples in rows and SNPs in columns, with
+#' @param X matrix, SNP dosages, samples in rows and SNPs in columns, with
 #'   SNP IDs as column names and no missing values
-#' @param Y matrix of expression, samples in rows and one column per
+#' @param Y matrix, expression, samples in rows and one column per
 #'   transcript
 #' @param Omega matrix, precision matrix of \code{Y}; used only when
 #'   \code{scale = TRUE}
@@ -27,14 +25,20 @@
 #' @param verbose logical, not used by this method
 #' @param par logical, not used by this method
 #' @param n.cores int, not used by this method
-#' @param tx_names character vector of transcript names, in the order of the
+#' @param tx_names character vector or NULL, transcript names in the order of the
 #'   columns of \code{Y}; ignored if \code{Y} has column names
 #' @param seed int, random seed for drawing the folds when \code{folds} is
 #'   \code{NULL}
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed};
-#'   compute_isotwas passes every method the same folds.
+#' @param folds list, int vector or NULL, training indices per fold (list) or
+#'   one fold label (1 to K) per sample.
+#' @param cv_mode character, "plain" (default) and "nested" both re-estimate REML
+#'   variances within each fold.
+#'
+#' @details The model is the same as in
+#' \code{rrBLUP::mixed.solve(y, Z = X, K = diag(ncol(X)))}. The REML
+#' objective can have multiple minima. For each transcript, the search
+#' refines local minima on a log grid of variance ratios and compares
+#' them with both endpoints. It can miss narrow minima between grid points.
 #'
 #' @return an \code{isotwas_model} (see \code{\link{create_isotwas_model}})
 #'   with, for each transcript, the SNP weights on the scale of \code{X}, the
@@ -57,7 +61,9 @@ univariate_blup <- function(X,
                             n.cores = NULL,
                             tx_names = NULL,
                             seed,
-                            folds = NULL){
+                            folds = NULL,
+                            cv_mode = c("plain", "nested")){
+                            cv_mode <- match.arg(cv_mode)
 
     if (!is.null(colnames(Y))){
         tx_names = colnames(Y)
@@ -71,11 +77,14 @@ univariate_blup <- function(X,
     if (!is.null(tx_names)){
         colnames(Y) = tx_names
     }
+    restore <- .rng_restorer(X, folds, seed)
+    on.exit(restore(), add = TRUE)
     set.seed(seed)
-    train.folds = caret::createFolds(1:nrow(Y),
-                                     k = nfolds,
-                                     returnTrain = T)
-    if (!is.null(folds)) {
+    if (is.null(folds)) {
+        train.folds = caret::createFolds(1:nrow(Y),
+                                         k = nfolds,
+                                         returnTrain = T)
+    } else {
         folds = .as_folds(folds, nrow(Y))
         train.folds = folds$train
         nfolds = folds$nfolds
@@ -131,6 +140,8 @@ univariate_blup <- function(X,
       n_snps = ncol(X)
     )
 
+    result$nested_cv <- FALSE
+    result$cv_mode <- if (.cv_nested(cv_mode)) "nested" else "plain"
     result <- .drop_null_fits(result, Y)
 
     return(result)

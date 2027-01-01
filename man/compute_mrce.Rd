@@ -20,7 +20,9 @@ compute_mrce(
   r2_method = c("refit", "oos"),
   floor_r2 = FALSE,
   fold_cache = NULL,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested"),
+  omega_provider = NULL
 )
 }
 \arguments{
@@ -32,7 +34,8 @@ compute_mrce(
 
 \item{nlambda}{int, number of lambda value for parameter selection}
 
-\item{Omega}{matrix, precision matrix of Y}
+\item{Omega}{matrix, fixed precision. Supply exactly one of \code{Omega}
+and \code{omega_provider}.}
 
 \item{nfolds}{int, number of CV folds}
 
@@ -48,39 +51,48 @@ compute_mrce(
 
 \item{n.cores}{int, number of cores for parallelization}
 
-\item{r2_method}{character, how the cross-validated R-squared is scored:
-"refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-calc.r2() and the other methods use, or "oos", the direct out-of-sample
-R-squared 1 - SS_res/SS_tot that this method used before.
-compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.
-The mean of this score across transcripts also chooses lambda.}
+\item{r2_method}{character, "refit" (default) uses adjusted R-squared from
+lm(obs ~ pred); "oos" adjusts 1 - SS_res/SS_tot for one predictor. Mean
+score selects lambda.}
 
 \item{floor_r2}{logical, clamp a negative R-squared to 0, as earlier
 versions did. Default FALSE.}
 
-\item{fold_cache}{list or NULL, the Omega-independent quantities from an
-internal helper, so that fits to several Omegas on the same X, Y, nfolds
-and seed compute them once. Leave NULL.}
+\item{fold_cache}{list or NULL, internal fold indices, which must match the
+folds of this call. Leave NULL.}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.}
+\item{folds}{list, int vector or NULL, training indices per fold (list) or
+one fold label (1 to K) per sample.}
+
+\item{cv_mode}{character, "plain" (default) scores held-out tuning
+predictions; "nested" retunes within each outer training set.}
+
+\item{omega_provider}{function or NULL, returns a precision matrix for a
+vector of training row indices in the original sample order.}
 }
 \value{
 an isotwas_model, with the lambda path in \code{lambda}, the chosen
   value in \code{best_lambda}, and in \code{cv_r2} the cross-validated
   R-squared of each transcript (rows) at each lambda (columns), whose column
-  means chose it. These are the scores of the tuning; each transcript's
-  \code{r2} is the nested one (see Details).
+  means chose it. In nested mode the transcript scores use outer predictions.
 }
 \description{
-The function trains multivariate lasso with a given covariance estimate
+Fit multivariate lasso with a fixed or training-specific response precision.
 }
 \details{
-The cross-validated R-squared comes from nested cross-validation:
-  each fold chooses lambda by cross-validation within its own training
-  samples, and predicts its held-out samples with that fit. The weights are
-  the fit to all samples. Omega is taken as given; compute_isotwas() chooses
-  lambda and Omega together this way.
+Supply a provider if precision is estimated from the training data.
+Each precision matrix must be symmetric and positive definite on the
+responses that vary in its training set. If positive definiteness fails
+in a fold or the full fit, that candidate has no usable penalty:
+\code{best_lambda} is NA and its weights are zero.
+Automatic paths compare common fractions of each training set's maximum
+penalty. Supplied penalties stay absolute. Nested scoring retunes within
+each outer training set. Final weights use all samples.
+
+Training sets are fitted one at a time. Each needs a dense SNP
+cross-product of about \eqn{8p^2} bytes for \eqn{p} varying SNPs, reused
+across penalties and released before the next one. The cross-product of all
+samples is computed last. Parallel fits hold up to one per worker.
+
+The caller's random number state is restored on exit.
 }

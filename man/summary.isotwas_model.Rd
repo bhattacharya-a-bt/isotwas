@@ -7,7 +7,7 @@
 \method{summary}{isotwas_model}(object, ...)
 }
 \arguments{
-\item{object}{An isotwas_model object}
+\item{object}{isotwas_model, model to summarize}
 
 \item{...}{Additional arguments (unused)}
 }

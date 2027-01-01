@@ -52,13 +52,15 @@ This reads in a SNP matrix with dimensions $300 \times 4542$, with samples along
 
 [**Practical consideration**]{.underline}: Prior to heritability analysis and model training, it is imperative that your expression data is residualized by relevant covariates (i.e. principal components of genotype matrix, hidden covariates or PEER factors of the expression matrix, clinical/demographic covariates). A general rule of thumb is if you would include the covariate in an eQTL/isoform-level eQTL analysis, you should include it in the residualization process.
 
-Let's jitter our expression matrix a little to generate 10 bootstrapped estimates of the matrix. Keep in mind that these replicates, theoretically, should not affect the effect size estimates but will help in seeding the estimation process of the correlation between isoforms/error in the multivariate model.
+To illustrate replicate indexing, we add random jitter to ten copies of the expression matrix. Use genuine replicate measurements for estimating technical variation. Without replicates, choose `omega_est = "mean"`. Match each replicate ID to its sample so that validation folds exclude all measurements of the held-out samples.
 
 ```{r bootstrap}
+set.seed(1789)
+rownames(isoform_mat) <- as.character(snps$fam$sample.ID)
 boot_list = lapply(1:10,function(i){jitter(isoform_mat)})
 isoform_mat_rep = rlist::list.rbind(boot_list)
-rownames(isoform_mat_rep) = rep(paste0('Sample',1:nrow(snps$fam)),10)
-colnames(isoform_mat_rep) = paste0('Isoform',1:ncol(isoform_mat_rep))
+rownames(isoform_mat_rep) = rep(rownames(isoform_mat), 10)
+colnames(isoform_mat_rep) = colnames(isoform_mat)
 dim(isoform_mat_rep)
 ```
 
@@ -80,7 +82,11 @@ The `compute_isotwas()` function supports 9 multivariate prediction methods:
 
 ## Training a Model
 
-Now, we can train the model using the `compute_isotwas()` function. Make sure the SNP matrix has clear labels for the SNP identifiers that are relevant to your study.
+Use matching sample order for genotypes and expression. Label the genotype columns with unique SNP IDs. Save the counted and other alleles for every training SNP, including SNPs that receive zero weight. The default association permutation test needs the full eligible cis window.
+
+`compute_isotwas()` defaults to `cv_mode = "plain"`. Reusing the tuning folds for scoring can inflate performance. Choose `"nested"` to repeat tuning within each outer training set. MRCE estimates its precision candidates from each training set in both modes. Supply graph similarities from an independent source, such as exon structure.
+
+Nested scores evaluate individual methods. Comparing methods or sparse group lasso mixing parameters on those scores still favors the winner. Transcript-to-gene fitting uses plain CV. Use an independent sample to assess the selected pipeline.
 
 The function now provides detailed progress output by default (`verbose = TRUE`), showing:
 
@@ -103,6 +109,7 @@ isotwas_model = compute_isotwas(
   id = rownames(isoform_mat_rep),
   omega_est = 'replicates',
   omega_nlambda = 5,
+  cv_mode = "plain",
   nfolds = 5,
   verbose = TRUE,
   seed = 1789,
@@ -195,14 +202,33 @@ isotwas_model$comparison
 isotwas_model$best_models
 
 # Access individual transcript results
-isotwas_model$best_models$Isoform1$r2
-isotwas_model$best_models$Isoform1$weights
+isotwas_model$best_models$transcripts[[1]]$r2
+isotwas_model$best_models$transcripts[[1]]$weights
+isotwas_model$cv_mode
 
 # Get the full weight matrix
 weight_mat = get_weight_matrix(isotwas_model$best_models)
 ```
 
-## Converting the Model
+## Attach alleles before association testing
+
+Fitted weights contain SNP IDs and coefficients. Build `training_map` from the original genotype metadata with columns `SNP`, `counted` and `other`. Verify which allele the dosage counts. Column names in older releases can be misleading.
+
+```{r annotate, eval=FALSE}
+stopifnot(!anyDuplicated(training_map$SNP))
+annotated <- isotwas_model$best_models
+annotated$transcripts <- lapply(annotated$transcripts, function(tx) {
+  i <- match(tx$weights$SNP, training_map$SNP)
+  stopifnot(!anyNA(i))
+  tx$weights$ALT <- training_map$counted[i]
+  tx$weights$REF <- training_map$other[i]
+  tx
+})
+```
+
+Pass `annotated` to `burdenTest_all()`. Save the training SNP order and dosage correlations separately. See [Run isoTWAS associations](stageassoc.html) for the window inputs and the explicit selected-SNP option.
+
+## Converting a legacy model
 
 We can convert the model from a list to a tibble or data.frame using `convert_model()`:
 

@@ -193,13 +193,16 @@ NULL
          niter = iter)
 }
 
-#' Coefficients (without intercept) of univariate_susie's fit for each column
-#' of Y
-#' @return p x ncol(Y) matrix
+#' Coefficients of univariate_susie's fit for each column of Y
+#' @param intercept logical, also return each fit's intercept
+#' @return p x ncol(Y) matrix of slopes, or with intercept = TRUE
+#'   list(intercept, beta), the intercepts being a vector of length ncol(Y)
 #' @noRd
-.susie_coef <- function(X, Y, XtX = NULL) {
+.susie_coef <- function(X, Y, XtX = NULL, intercept = FALSE) {
     prep <- .susie_prep(X, XtX = XtX)
     Y <- as.matrix(Y)
-    vapply(seq_len(ncol(Y)), function(g) .susie_fit(prep, Y[, g])$beta,
-           numeric(ncol(prep$X)))
+    fits <- lapply(seq_len(ncol(Y)), function(g) .susie_fit(prep, Y[, g]))
+    beta <- vapply(fits, `[[`, numeric(ncol(prep$X)), "beta")
+    if (!intercept) return(beta)
+    list(intercept = vapply(fits, `[[`, numeric(1), "intercept"), beta = beta)
 }

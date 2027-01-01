@@ -20,11 +20,85 @@
              length(id), ")")
     }
 
+    # Work from each sample's first replicate, so that a column constant within
+    # samples has means and residuals free of rounding error
     grp = match(id, unique(id))
-    means = rowsum(Y.rep, grp) / as.vector(table(grp))
-    fitted = means[grp, , drop = FALSE]
+    first = Y.rep[match(grp, grp), , drop = FALSE]
+    means = rowsum(Y.rep - first, grp) / as.vector(table(grp))
+    fitted = first + means[grp, , drop = FALSE]
 
     if (what == 'fitted') fitted else Y.rep - fitted
+}
+
+#' Columns that are not exactly constant
+#'
+#' Compares values, since a constant column can have a tiny non-zero sd.
+#' Columns with missing values are left out.
+#' @noRd
+.varying <- function(M) {
+    unname(which(apply(M, 2, function(v) min(v) != max(v))))
+}
+
+#' Precision-matrix paths estimated from given training rows
+#'
+#' Replicates are matched to the rows of Y by row name (of Y or X) or row
+#' number. An id that is neither is an error, since its order of first
+#' appearance need not be the order of the samples. It is also an error if
+#' these readings of id disagree, if only some replicates match, or if a row of
+#' Y has no replicate.
+#'
+#' @param X,Y,Y.rep,id,method,nlambda as in compute_isotwas()
+#' @param Y_names the column names Y was supplied with. Columns are matched by
+#'   position if these or those of Y.rep are NULL, and must agree otherwise.
+#' @return function(rows) giving the precision matrices estimated from those
+#'   rows of Y and their replicates only. A row given twice (a bootstrap draw)
+#'   counts twice. Each distinct set of rows is estimated once.
+#' @noRd
+.omega_paths <- function(X, Y, Y.rep, id, method, nlambda,
+                         Y_names = colnames(Y)) {
+
+    N = nrow(Y)
+    if (method != 'mean'){
+        if (nrow(Y.rep) != length(id)){
+            stop("nrow(Y.rep) (", nrow(Y.rep), ") must equal length(id) (",
+                 length(id), ")")
+        }
+        if (ncol(Y.rep) != ncol(Y) ||
+            (!is.null(Y_names) && !is.null(colnames(Y.rep)) &&
+             !identical(colnames(Y.rep), Y_names))){
+            stop("Y.rep must have the columns of Y, in the same order")
+        }
+        named = Filter(function(s) any(id %in% s), list(rownames(Y), rownames(X)))
+        known = c(named, if (all(id %in% seq_len(N))) list(seq_len(N)))
+        rows_of = unique(lapply(known, function(s) match(id, s)))
+        if (anyNA(id) || length(rows_of) != 1 || anyNA(rows_of[[1]]) ||
+            any(vapply(known, anyDuplicated, integer(1)) > 0) ||
+            !all(seq_len(N) %in% rows_of[[1]])){
+            stop("id must match each replicate to one row of Y, by row name ",
+                 "or row number, without ambiguity, and every row of Y needs ",
+                 "a replicate. Use unique row names, or remove them to use ",
+                 "row numbers")
+        }
+        reps = split(seq_along(id), factor(rows_of[[1]], seq_len(N)))
+    }
+
+    memo = list()
+    function(rows) {
+        rows = sort(rows)
+        key = paste(rows, collapse = ' ')
+        if (is.null(memo[[key]])){
+            Yr = draw = NULL
+            if (method != 'mean'){
+                r = unlist(reps[rows], use.names = FALSE)
+                o = order(r)
+                Yr = Y.rep[r[o], , drop = FALSE]
+                draw = rep(seq_along(rows), lengths(reps[rows]))[o]
+            }
+            memo[[key]] <<- compute_omega(Y[rows, , drop = FALSE], Yr, NULL,
+                                          draw, method, nlambda)$icov
+        }
+        memo[[key]]
+    }
 }
 
 #' Compute precision matrix between isoforms
@@ -67,27 +141,7 @@ compute_omega <- function(Y,
 
     method = match.arg(method)
 
-    if (!verbose){
-        sink(file = tempfile())
-        on.exit(sink(), add = TRUE)
-    }
-    G = ncol(Y)
-    N = nrow(Y)
-
-    if (is.null(R)){
-        R = nrow(Y.rep)/nrow(Y)
-    }
-
-    if (method == 'mean'){
-        Omega_list = huge::huge(Y,
-                                method='glasso',
-                                nlambda = nlambda)
-    } else if (method == 'replicates'){
-        Y.fitted = .group_project(Y.rep, id, 'fitted')
-        Omega_list = huge::huge(Y.fitted,
-                                method = 'glasso',
-                                nlambda=nlambda)
-    } else if (method == 'residuals'){
+    if (method == 'residuals'){
         grp_sizes = as.vector(table(match(id, unique(id))))
         if (any(grp_sizes < 2)){
             stop("method = 'residuals' needs >= 2 replicates per sample; ",
@@ -96,13 +150,30 @@ compute_omega <- function(Y,
                  "unidentifiable. Use method = 'mean' if replicates are ",
                  "genuinely unavailable.")
         }
-        Y.resid = .group_project(Y.rep, id, 'residual')
-        Omega_list = huge::huge(Y.resid,
-                                method = 'glasso',
-                                nlambda=nlambda)
     }
+    Z = switch(method,
+               mean = Y,
+               replicates = .group_project(Y.rep, id, 'fitted'),
+               residuals = .group_project(Y.rep, id, 'residual'))
+    if (anyNA(Z)) stop("expression has missing values")
 
-    return(Omega_list)
-
-
+    # huge rejects constant columns. They have no covariance, so estimate the
+    # path on the others and give them identity rows. With no column left, a
+    # placeholder keeps the huge form.
+    vary = .varying(Z)
+    G = ncol(Z)
+    fit = huge::huge(if (length(vary) == 0) as.matrix(seq_len(nrow(Z)))
+                     else Z[, vary, drop = FALSE],
+                     method = 'glasso', nlambda = nlambda, verbose = verbose)
+    if (length(vary) < G){
+        fill = function(M, full){
+            if (length(vary) > 0) full[vary, vary] = as.matrix(M)
+            full
+        }
+        fit$icov = lapply(fit$icov, fill, full = diag(G))
+        fit$path = lapply(fit$path, fill, full = matrix(0, G, G))
+        fit$sparsity = 2 * fit$df / max(1, G * (G - 1))
+        fit$data = Z
+    }
+    fit
 }

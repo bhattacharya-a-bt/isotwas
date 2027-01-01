@@ -7,20 +7,24 @@ Authors@R:
            family = "Bhattacharya",
            role = c("aut", "cre"),
            email = "bhattacharya.a.bt@gmail.com")
-Description: This package trains isoTWAS models, runs stagewise trait-mapping, 
+Description: This package trains isoTWAS models, runs stagewise trait-mapping,
     and transcript-level fine-mapping
 License: GPL-3
+URL: https://bhattacharya-a-bt.github.io/isotwas/
 Encoding: UTF-8
 LazyData: true
 RoxygenNote: 7.3.2
 biocViews: Software, GeneExpression, Transcriptomics, GeneticVariability, SNP, GWAS
 Suggests:
+    bigsnpr,
     dplyr,
     joinet,
     knitr,
     magrittr,
+    pls,
     rmarkdown,
     rrBLUP,
+    spls,
     testthat (>= 3.0.0),
     tidyverse,
     withr
@@ -32,23 +36,17 @@ Imports:
     rtracklayer,
     S4Vectors,
     ACAT (>= 0.91),
-    boot,
-    bigsnpr,
     caret,
-    condMVNorm,
     doParallel,
     estimatr,
     glmnet,
-    huge,
+    huge (>= 2.0.1),
     MASS,
     Matrix,
-    mvtnorm,
     parallel,
     pbapply,
     rlist,
     RMTL,
-    pls,
-    spls,
     susieR,
     tibble
 Remotes:

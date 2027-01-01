@@ -7,24 +7,28 @@
 #' @param Y matrix, matrix of G isoform expression across columns
 #' @param Omega matrix, precision matrix of Y
 #' @param scale logical, T/F to scale Y by Omega
-#' @param alpha numeric, elastic net mixing parameter
+#' @param alpha numeric, reserved for compatibility. The fit compares 0, 0.5 and 1.
 #' @param nfolds int, number of CV folds
 #' @param verbose logical
 #' @param par logical, uses mclapply to parallelize model fit
 #' @param n.cores int, number of parallel cores
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param seed int, random seed
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
-#'   All three alphas then use these folds.
-#' @details The cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses lambda and each transcript's alpha by cross-validation
-#'   within its own training samples, and predicts its held-out samples with
-#'   that fit. The weights are the fit to all samples.
+#' @param folds list, int vector or NULL, training indices per fold (list) or
+#'   one fold label (1 to K) per sample.
 #'
-#' @return data frame of elastic net, lasso, and LMM based predictions
+#' @param cv_mode character, "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
+#'
+#' @details
+#' In nested mode each outer training set selects lambda and each
+#' transcript's alpha before predicting its holdout. Final weights use all
+#' samples. In plain mode each transcript's P-value uses the predictions
+#' for its winning alpha. This two-sided correlation test describes the
+#' returned predictions even when the final weights are discarded.
+#' Check \code{n_snps_selected} before using a model.
+#'
+#' @return An isotwas_model with transcript weights and CV predictions.
 #'
 #' @importFrom glmnet cv.glmnet
 #' @importFrom doParallel registerDoParallel
@@ -44,7 +48,9 @@ multivariate_elasticnet <- function(X,
                                     n.cores = NULL,
                                     tx_names = NULL,
                                     seed,
-                                    folds = NULL){
+                                    folds = NULL,
+                                    cv_mode = c("plain", "nested")){
+                                    cv_mode <- match.arg(cv_mode)
 
     if (!is.null(colnames(Y))){
         tx_names = colnames(Y)
@@ -58,6 +64,10 @@ multivariate_elasticnet <- function(X,
     if (!is.null(tx_names)){
         colnames(Y) = tx_names
     }
+    if (is.null(colnames(X))) colnames(X) = paste0("SNP", seq_len(ncol(X)))
+
+    restore <- .rng_restorer(X, folds, seed)
+    on.exit(restore(), add = TRUE)
 
     # cv.glmnet(x = X, y = Y, family = 'mgaussian', standardize = FALSE,
     # keep = TRUE) for alpha = 0, 0.5 and 1, reproduced by .cv_glmnet on
@@ -90,40 +100,37 @@ multivariate_elasticnet <- function(X,
         }
     }
     cores = if (par && !is.null(n.cores)) n.cores else 1L
-    fit_alpha = function(i, a) {
-        .cv_glmnet(X, Ym, foldids[[i]], family = 'mgaussian', alpha = a,
-                   standardize = FALSE, designs = designs[[i]],
-                   n.cores = cores)
-    }
-    models_0 = fit_alpha(1, 0)
-    models_5 = fit_alpha(2, .5)
-    models_1 = fit_alpha(3, 1)
-
-    pred_5 = models_5$fit.preval[,,which.min(models_5$cvm)]
-    pred_0 = models_0$fit.preval[,,which.min(models_0$cvm)]
-    pred_1 = models_1$fit.preval[,,which.min(models_1$cvm)]
-
-    r2.vec_0 = unlist(sapply(1:ncol(Y),calc.r2,Y,pred_0)[1,])
-    r2.vec_5 = unlist(sapply(1:ncol(Y),calc.r2,Y,pred_5)[1,])
-    r2.vec_1 = unlist(sapply(1:ncol(Y),calc.r2,Y,pred_1)[1,])
-
-    r2_mat = matrix(nrow = 3,
-                    ncol = ncol(Y))
-    colnames(r2_mat) = colnames(Y)
-    rownames(r2_mat) = c('alpha = 0','alpha = 0.5','alpha = 1')
-    r2_mat[1,] = r2.vec_0
-    r2_mat[2,] = r2.vec_5
-    r2_mat[3,] = r2.vec_1
-
-    P = sapply(1:ncol(Y),function(x){
-      cor.test(Y[,x], pred_5[,x])$p.value
+    alphas = c(0, .5, 1)
+    models = lapply(1:3, function(a) {
+        .cv_glmnet(X, Ym, foldids[[a]], family = 'mgaussian',
+                   alpha = alphas[a], standardize = FALSE,
+                   designs = designs[[a]], n.cores = cores)
+    })
+    # Predictions and weights of each alpha at its own lambda.min
+    preds = lapply(models, function(m) m$fit.preval[,,which.min(m$cvm)])
+    coefs = lapply(models, function(m) {
+        sapply(coef(m, s = 'lambda.min'), function(b) b[-1])
     })
 
-    r2_best = vector('numeric',length = ncol(Y))
-    best_alpha = vector('numeric',length = ncol(Y))
-    for (t in 1:length(r2_best)){
-      r2_best[t] = max(r2_mat[,t])
-      best_alpha[t] = rownames(r2_mat)[which.max(r2_mat[,t])]
+    # A null fit scores 0, so it would beat a real one whose adjusted R2 is
+    # negative, only to be emptied by .drop_null_fits(). If every alpha is
+    # null, take the first.
+    r2_mat = matrix(nrow = ncol(Y), ncol = 3)
+    usable = r2_mat
+    for (a in 1:3) {
+        r2_mat[, a] = unlist(sapply(1:ncol(Y),calc.r2,Y,preds[[a]])[1,])
+        usable[, a] = !sapply(1:ncol(Y), function(t) {
+            .null_fit(coefs[[a]][, t], Ym[, t], preds[[a]][, t])
+        })
+    }
+    best_alpha = .first_best(ifelse(usable, r2_mat, NA))
+    best_alpha[is.na(best_alpha)] = 1L
+
+    # Use each transcript's winning alpha; constant predictions carry no signal.
+    pred_pvalue = function(obs, pred) {
+      sdo = stats::sd(obs); sdp = stats::sd(pred)
+      if (!is.finite(sdo) || !is.finite(sdp) || sdo == 0 || sdp == 0) 1
+      else stats::cor.test(obs, pred)$p.value
     }
 
     # Build output using isotwas_model class
@@ -132,35 +139,17 @@ multivariate_elasticnet <- function(X,
                        dimnames = list(colnames(X), colnames(Y)))
     for (i in 1:ncol(Y)){
         tx_name <- colnames(Y)[i]
-
-        if (best_alpha[i] == 'alpha = 0'){
-          weights <- tibble::tibble(
-            SNP = colnames(X),
-            Weight = coef(models_0, s = 'lambda.min')[[i]][-1]
-          )
-          best_pred <- pred_0[, i]
-        } else if (best_alpha[i] == 'alpha = 0.5'){
-          weights <- tibble::tibble(
-            SNP = colnames(X),
-            Weight = coef(models_5, s = 'lambda.min')[[i]][-1]
-          )
-          best_pred <- pred_5[, i]
-        } else {
-          weights <- tibble::tibble(
-            SNP = colnames(X),
-            Weight = coef(models_1, s = 'lambda.min')[[i]][-1]
-          )
-          best_pred <- pred_1[, i]
-        }
-
+        a <- best_alpha[i]
+        best_pred <- preds[[a]][, i]
+        weights <- tibble::tibble(SNP = colnames(X), Weight = coefs[[a]][, i])
         coef_mat[, i] <- weights$Weight
         weights <- subset(weights, Weight != 0)
 
         transcripts[[tx_name]] <- create_transcript_model(
           transcript_id = tx_name,
           weights = weights,
-          r2 = r2_best[i],
-          pvalue = P[i],
+          r2 = r2_mat[i, a],
+          pvalue = pred_pvalue(as.numeric(Y[, i]), best_pred),
           predicted = best_pred
         )
     }
@@ -172,8 +161,9 @@ multivariate_elasticnet <- function(X,
       n_snps = ncol(X)
     )
     result$coef <- coef_mat
-    nested <- .nesting_on()
+    nested <- .cv_nested(cv_mode)
     result$nested_cv <- FALSE
+    result$cv_mode <- if (nested) "nested" else "plain"
 
     if (nested) {
         # lambda and alpha chosen on each fold's training samples (see
@@ -182,13 +172,14 @@ multivariate_elasticnet <- function(X,
                 else folds$train
         refit = function(X_tr, Y_tr, foldid, s) {
             multivariate_elasticnet(X_tr, Y_tr, Omega = Omega, scale = FALSE,
-                                    verbose = FALSE, seed = s, folds = foldid)$coef
+                                    verbose = FALSE, seed = s, folds = foldid, cv_mode = "plain")$coef
         }
         result = .nest_cv(result, X, Ym, train, refit, seed,
                           par = par, n.cores = n.cores)
     }
 
-    result <- .drop_null_fits(result, Y)
+    # A plain P-value always tests the returned predictions, even if pruned
+    result <- .drop_null_fits(result, Y, reset_pvalue = nested)
 
     return(result)
 

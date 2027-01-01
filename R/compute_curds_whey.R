@@ -43,6 +43,8 @@ compute_curds_whey <- function(X,
         colnames(Y) = tx_names
     }
 
+    restore <- .rng_restorer(X, seed)
+    on.exit(restore(), add = TRUE)
     set.seed(seed)
     train.folds = caret::createFolds(1:nrow(Y),
                                      k = nfolds,

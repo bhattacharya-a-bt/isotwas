@@ -2,7 +2,7 @@
 % Please edit documentation in R/burdenTest.R
 \name{burdenTest_all}
 \alias{burdenTest_all}
-\title{Run burden test on all transcripts in an isotwas_model}
+\title{Test all transcripts for association with a trait}
 \usage{
 burdenTest_all(
   model,
@@ -11,8 +11,8 @@ burdenTest_all(
   sumStats,
   chr = NULL,
   pos = NULL,
-  a1,
-  a2,
+  a1 = NULL,
+  a2 = NULL,
   snpName = "SNP",
   Z = NULL,
   beta = NULL,
@@ -21,48 +21,93 @@ burdenTest_all(
   alpha = 2.5e-06,
   nperms = 1000,
   usePos = FALSE,
-  verbose = FALSE
+  verbose = FALSE,
+  a1_mod = "ALT",
+  a2_mod = "REF",
+  featureName = "Feature",
+  perm_method = c("window", "selected"),
+  perm_seed = NULL,
+  window = NULL,
+  ld_alleles = NULL,
+  palindromic = c("nearest", "keep", "drop"),
+  prealigned = FALSE,
+  perm_exact_max = 10000L
 )
 }
 \arguments{
-\item{model}{An isotwas_model or isotwas_result object}
+\item{model}{isotwas_model or isotwas_result, fitted transcript models.}
 
-\item{ld}{matrix, ld reference matrix with SNP names as row/colnames}
+\item{ld}{matrix, SNP-named dosage correlations in model coding, or
+\code{list(R, alleles)} with a coding map.}
 
-\item{gene}{character, gene name}
+\item{gene}{character, gene name for the output.}
 
-\item{sumStats}{data frame, GWAS summary statistics}
+\item{sumStats}{data frame, GWAS summary statistics.}
 
-\item{chr}{character, colnames in sumStats that keeps the chromosome}
+\item{chr, pos}{character or NULL, GWAS chromosome and position column names.}
 
-\item{pos}{character, colnames in sumStats that keeps the position}
+\item{a1, a2}{character or NULL, GWAS effect and other allele column names,
+respectively.}
 
-\item{a1}{character, colnames in sumStats that keeps the ALT allele}
+\item{snpName}{character, GWAS SNP identifier column name.}
 
-\item{a2}{character, colnames in sumStats that keeps the REF allele}
+\item{Z}{character or NULL, GWAS Z-score column name. Takes precedence over
+beta and se.}
 
-\item{snpName}{character, colnames in sumStats that keeps the SNP id}
+\item{beta, se}{character or NULL, GWAS effect and standard error column
+names when Z is NULL.}
 
-\item{Z}{character, colnames in sumStats that keeps the Z score}
+\item{R2cutoff}{numeric, if the model supplies R2, it must be finite and
+strictly above this threshold.}
 
-\item{beta}{character, colnames in sumStats that keeps the effect size}
+\item{alpha}{numeric, burden P-value threshold for running permutations.}
 
-\item{se}{character, colnames in sumStats that keeps the standard error}
+\item{nperms}{int, number of Monte Carlo draws.}
 
-\item{R2cutoff}{numeric, predictive R2 cutoff}
+\item{usePos}{logical, match by chromosome and position. Requires a common
+build and identical chromosome labels across inputs.}
 
-\item{alpha}{numeric, P-value threshold for permutation testing}
+\item{verbose}{logical, print progress for each transcript.}
 
-\item{nperms}{numeric, number of permutations}
+\item{a1_mod, a2_mod}{character, model counted and other allele column names.}
 
-\item{usePos}{logical, use SNP positions vs. SNP ids}
+\item{featureName}{character, model column identifying the transcript.}
 
-\item{verbose}{logical, print progress}
+\item{perm_method}{character, place weights across the training window
+(\code{"window"}, default) or only on model SNPs (\code{"selected"}).}
+
+\item{perm_seed}{int or NULL, seed for reproducible Monte Carlo draws.}
+
+\item{window}{list or NULL, elements \code{snp}, \code{z} and \code{R} give
+all eligible training-window SNP IDs, Z scores and LD in training-panel
+coding.}
+
+\item{ld_alleles}{data frame or NULL, SNP, coded and other columns
+describing the alleles of a bare LD matrix.}
+
+\item{palindromic}{character, how to handle A/T and C/G SNPs:
+\code{"nearest"} (default), \code{"keep"} or \code{"drop"}.}
+
+\item{prealigned}{logical, set TRUE only if GWAS Z scores already count the
+model allele. Skips GWAS allele checks and sign changes.}
+
+\item{perm_exact_max}{int, maximum ordered placements to enumerate exactly,
+subject to the memory limit below.}
 }
 \value{
-data.frame with burden test results for all transcripts
+One row per transcript. Check \code{status} and \code{reason}
+  for errors or untestable transcripts.
 }
 \description{
-Convenience function to run burdenTest on all transcripts in an
-isotwas_model or isotwas_result object.
+Run \code{\link{burdenTest}} for each transcript. The default
+permutation test uses a shared cis training \code{window}. Supply it
+to obtain permutation P-values, or request \code{perm_method = "selected"}.
+}
+\details{
+For models from \code{\link{compute_isotwas}}, match each
+  transcript's weight table to the training SNPs and add the counted
+  and other alleles. For large inputs, subset GWAS rows to the union
+  of model SNPs first. Supply the full training window separately.
+  Before calling \code{\link{p_screen}}, record excluded transcripts
+  and keep only successful rows with finite P-values.
 }

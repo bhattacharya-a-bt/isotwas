@@ -2,9 +2,10 @@
 #'
 #' The function converts an isotwas model and returns a tibble
 #'
-#' @param model, isotwas model
-#' @param snp_annot, annotations for SNPs, typically map obj from bigsnpr
-#' @param snp_var, column name of SNP marker id
+#' @param model list, isotwas model
+#' @param snp_annot data frame or NULL, annotations for SNPs, typically map obj
+#'   from bigsnpr
+#' @param snp_var character or NULL, column name of SNP marker id
 #'
 #' @return tibble of the model
 #'

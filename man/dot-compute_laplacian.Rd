@@ -7,7 +7,7 @@
 .compute_laplacian(S, normalize = FALSE)
 }
 \arguments{
-\item{S}{similarity matrix (symmetric, non-negative)}
+\item{S}{matrix, isoform similarities (symmetric, non-negative)}
 
 \item{normalize}{logical, compute normalized Laplacian}
 }

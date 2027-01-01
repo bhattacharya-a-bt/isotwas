@@ -10,7 +10,7 @@ create_similarity_from_exons(
 )
 }
 \arguments{
-\item{exon_list}{named list where each element is a character vector of exon IDs
+\item{exon_list}{named list, each element is a character vector of exon IDs
 for that isoform. Names should match isoform/transcript IDs.}
 
 \item{method}{character, similarity method: "jaccard" (default), "overlap", or "count"}
@@ -20,7 +20,7 @@ symmetric similarity matrix
 }
 \description{
 Helper function to create an isoform similarity matrix based on shared exons.
-Uses Jaccard similarity: |A ∩ B| / |A ∪ B|
+Jaccard similarity divides the size of the intersection by the size of the union.
 }
 \details{
 Methods:

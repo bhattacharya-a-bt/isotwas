@@ -12,8 +12,10 @@ void blasso(double * B, double * S, double *M, double *Om, double * soft, int * 
     int p=*pin;
     int q=*qin;
     int kit,r,c, a, b;
-    double  bnew, H, AH, tmp, tmp2, thisdiff, this_obj_diff, max_diff;
+    double  bnew, denom, tmp, tmp2, thisdiff, this_obj_diff, max_diff;
     double *b_rc, *b_ab, *lam_rc, *soft_rc, * M_rc , *Om_cc, *Om_c0, *S_rr, *S_ar, *soft_ab, *Om_cb, *S_0r;
+
+    if (n <= 0 || p < 0 || q < 0) error("blasso: invalid dimensions");
 
     kit=0;
     max_diff=*tol+1.0;
@@ -37,20 +39,10 @@ void blasso(double * B, double * S, double *M, double *Om, double * soft, int * 
             S_0r=S;
             for(r=0; r < p; r++)
             {
-                H = *soft_rc;
-                AH=fabs(H);
-                tmp=AH - *lam_rc;
-                bnew=0.0;
-                if(tmp  > 0.0 )
-                {
-                    if(H > 0.0)
-                        bnew = tmp;
-                    else if( H < 0.0 )
-                        bnew = -tmp;
-                    else
-                        bnew=0.0;
-                }
-                bnew=bnew/(*S_rr * * Om_cc);
+                /* a constant SNP or response has no curvature: weight 0 */
+                denom = *S_rr * *Om_cc;
+                tmp = fabs(*soft_rc) - *lam_rc;
+                bnew = (tmp > 0.0 && denom > 0.0) ? copysign(tmp, *soft_rc)/denom : 0.0;
                 if(bnew != *b_rc)
                 {
                     thisdiff=*b_rc-bnew;

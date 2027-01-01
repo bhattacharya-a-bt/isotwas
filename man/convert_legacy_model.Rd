@@ -7,13 +7,13 @@
 convert_legacy_model(model_list, method, n_samples, n_snps)
 }
 \arguments{
-\item{model_list}{List in legacy format (list of lists with Transcript, Model, R2, P, Pred)}
+\item{model_list}{list, legacy format (list of lists with Transcript, Model, R2, P, Pred)}
 
-\item{method}{Character string identifying the method}
+\item{method}{character, name of the method}
 
-\item{n_samples}{Number of samples}
+\item{n_samples}{int, number of samples}
 
-\item{n_snps}{Total number of SNPs}
+\item{n_snps}{int, total number of SNPs}
 }
 \value{
 An isotwas_model object

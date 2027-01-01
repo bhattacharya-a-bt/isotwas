@@ -7,9 +7,9 @@
 subset_similarity(sim_result, transcript_ids, match_without_version = TRUE)
 }
 \arguments{
-\item{sim_result}{result from \code{\link{similarity_from_gtf}}}
+\item{sim_result}{list, result from \code{\link{similarity_from_gtf}}}
 
-\item{transcript_ids}{character vector of transcript IDs to subset}
+\item{transcript_ids}{character vector, transcript IDs to subset}
 
 \item{match_without_version}{logical, try matching without version numbers}
 }

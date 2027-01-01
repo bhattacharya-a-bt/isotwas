@@ -1,18 +1,21 @@
 #' Fine-mapping and clustering SEs with SUR
 #'
-#' The function feature selects with SuSiE and runs SUR with cluster-robust
-#' SEs
+#' Select SNPs with SuSiE and fit a multivariate regression with
+#' sample-clustered standard errors.
 #'
 #' @param X matrix, design matrix of SNP dosages
 #' @param Y matrix, matrix of G mean isoform expression across columns
-#' @param Y.rep matrix, matrix of G isoform expression with replicates
-#' @param R int, number of replicates
-#' @param id vector, vector of sample ids showing rep to id
+#' @param Y.rep matrix, replicate expression, one block per replicate in
+#'   the same sample order as X and Y.
+#' @param R int or NULL, number of replicates per sample.
+#' @param id vector, sample ID for each row of Y.rep. IDs define clusters;
+#'   they do not reorder the rows.
 #' @param verbose logical
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param coverage numeric, coverage of credible set
 #'
-#' @return data frame of elastic net, lasso, and LMM based predictions
+#' @return A list of coefficients (\code{Coef}), standard errors (\code{SE})
+#'   and residual variances (\code{Error_Var}).
 #'
 #' @importFrom susieR susie
 #' @importFrom estimatr lm_robust
@@ -27,6 +30,17 @@ finemap_regress <- function(X,
                             verbose = F,
                             tx_names = NULL,
                             coverage = .9){
+
+    # lm_robust draws from the RNG although the fit does not use the draws.
+    # Restore the caller's state, after any draws made by its arguments
+    restore <- .rng_restorer(X, Y, Y.rep, id)
+    on.exit(restore(), add = TRUE)
+    .finemap_regress(X, Y, Y.rep, R, id, verbose, tx_names, coverage)
+}
+
+# finemap_regress without restoring the RNG, so that successive fits within
+# compute_finemap_regress continue one stream
+.finemap_regress <- function(X, Y, Y.rep, R, id, verbose, tx_names, coverage){
 
     G = ncol(Y)
     N = nrow(Y)
@@ -61,22 +75,14 @@ finemap_regress <- function(X,
 
     cs.all = sort(unique(unlist(sapply(susie.fit,
                                        function(x) unlist(x$sets$cs)))))
-    P.fm = length(cs.all)
-    if (P.fm <= 1){
-
-        cs.all = c(cs.all,
-                   sort(unique(unlist(sapply(susie.fit,
-                                           function(x) which.max(x$pip))))))
-        cs.all = c(cs.all,
-                   sort(unique(unlist(sapply(susie.fit,
-                                             function(x)
-                                                 which(order(x$pip) == 2))))))
-        cs.all = unique(cs.all)
-        P.fm = length(cs.all)
-
+    if (length(cs.all) <= 1){
+        # Add the top two SNPs per transcript, breaking ties in column order.
+        top = vapply(susie.fit, function(x) order(-x$pip)[1:2], integer(2))
+        cs.all = unique(c(cs.all, sort(top[1,]), if (P > 1) sort(top[2,])))
     }
 
-    X.design = do.call(rbind, replicate(R, X[,cs.all], simplify=FALSE))
+    X.design = do.call(rbind, replicate(R, X[,cs.all,drop=FALSE],
+                                        simplify=FALSE))
     X.design = as.data.frame(X.design)
     total = as.data.frame(cbind(Y.rep,
                                 X.design,
@@ -87,7 +93,7 @@ finemap_regress <- function(X,
                                     paste(colnames(Y),collapse = '`,`'),
                                     '`'),
                              ') ~ ',
-                             paste0('`',paste(colnames(X[,cs.all]),
+                             paste0('`',paste(colnames(X[,cs.all,drop=FALSE]),
                                               collapse = '`+`'),'`')))
 
     regression = estimatr::lm_robust(formula = fmla,
@@ -95,8 +101,15 @@ finemap_regress <- function(X,
                                      clusters = total$id)
 
 
-    return(list(Coef = regression$coefficients,
-                SE = regression$std.error,
+    # terms with non-syntactic names, e.g. 1:123:A:G, come back in backticks
+    strip = function(est){
+        est = as.matrix(est)
+        rownames(est) = gsub('^`|`$','',rownames(est))
+        est
+    }
+
+    return(list(Coef = strip(regression$coefficients),
+                SE = strip(regression$std.error),
                 Error_Var = diag(cov(total[,1:G] - regression$fitted.values))))
 
 

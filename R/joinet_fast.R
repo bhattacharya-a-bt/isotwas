@@ -200,7 +200,8 @@ NULL
         .joinet_predict(fit, X1)$meta
     }
     folds <- if (n.cores > 1) {
-        parallel::mclapply(seq_len(nfolds.ext), run_fold, mc.cores = n.cores)
+        .check_jobs(parallel::mclapply(seq_len(nfolds.ext), run_fold,
+                                       mc.cores = n.cores))
     } else {
         lapply(seq_len(nfolds.ext), run_fold)
     }

@@ -7,6 +7,8 @@
 .compute_lambda_max_sgl(X, Y, alpha)
 }
 \description{
-Compute lambda_max for Sparse Group LASSO
+The smallest lambda at which no SNP enters: with g a row of X'Y / n, the
+largest root over rows of ||soft(g, alpha lambda)|| = (1 - alpha) lambda.
+It lies between the largest |g| and the largest row norm.
 }
 \keyword{internal}

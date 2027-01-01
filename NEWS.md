@@ -1,5 +1,60 @@
 # isotwas 2.0.0.9000
 
+* When SuSiE credible sets contain fewer than two distinct SNPs,
+  `finemap_regress()` and `compute_finemap_regress()` now supplement them
+  with each transcript's two highest-PIP SNPs, where available.
+* Seeded standalone training calls restore the caller's random number
+  stream, including on error. Previously, fitting with the same seed in a
+  simulation loop could make successive simulated datasets identical.
+* MRCE shares each training fold's SNP cross-product across precision
+  candidates and releases it before the next fold. Each parallel worker
+  can hold a separate cross-product.
+* MRCE estimates precision paths within training samples, including inner
+  folds. MRCE, sparse group lasso, graph regression and fast L21 compare
+  fractions of training-specific penalty maxima. Fixed penalties stay
+  absolute. Only finite scores from nonempty models can win.
+* Correct the sparse group and graph updates, fit stacking weights on the
+  simplex, handle rank loss in sparse PLS and refine the BLUP variance ratio.
+  Sparse PLS now uses the scoring folds to tune the full-data fit. It warns
+  and uses the last iterate if a direction cycles or fails to meet the
+  absolute tolerance of 1e-4 within 100 updates.
+* `p_screen()` and `p_confirm()` reject unusable input. Their methods are
+  unchanged. The documentation now describes screening as ACAT, not P_ACT,
+  and states its limits at finite thresholds and the assumptions behind
+  modified Shaffer confirmation.
+* Both conditional tests standardize the residual gene predictor.
+  Fine-mapping includes the null in posterior normalization and builds
+  credible sets from configurations. Use `intercept = FALSE` to assess
+  sensitivity to the historical common-effect adjustment.
+
+* **CV default:** `compute_isotwas()` and the fitters now default to
+  `cv_mode = "plain"`. Set `"nested"` to retune inside outer folds.
+  Scores and model selection can change. Multivariate elastic net now
+  reports each transcript's P-value for its winning alpha.
+* **Allele alignment:** `burdenTest()` checks both alleles, recognizes
+  opposite strands and reorients LD when supplied with a coding map.
+  Provide GWAS and model alleles or explicitly confirm `prealigned = TRUE`.
+  The default palindrome rule uses nearby strand matches.
+* **Permutation default:** `burdenTest()` and `burdenTest_all()` now
+  place weights across the full cis training window and recompute LD
+  variance for each placement. Supply `window = list(snp, z, R)`.
+  Without a window, the association is still tested and `permute.P`
+  is `NA`. Use `perm_method = "selected"` for the previous SNP set.
+  Fix the counted allele for every SNP
+  before testing: selected permutations use model coding and window
+  permutations use training-window coding. Recoding individual SNPs can
+  change the permutation P-value even when the burden Z is unchanged.
+  Both tests count ties in the tail,
+  exclude invalid variances and support seeded Monte Carlo sampling.
+  An inconsistent window leaves `permute.P` missing; check `perm_status`.
+* Dense weight placements use batched matrix products. Batch tests reuse
+  GWAS, LD and window preparation across transcripts.
+* **Input and output checks:** conflicting duplicate keys and mixed-feature
+  tables raise errors. Numeric factors use their labels. Explicit Z scores
+  take precedence over beta and SE. Results include filtering counts,
+  retained weight coverage and permutation diagnostics. Inspect `status`
+  and report exclusions before passing finite P-values to `p_screen()`.
+
 ## Faster model training, same estimates
 
 Seven fitting routines are reimplemented to do the same computation with
@@ -96,9 +151,8 @@ genes).
   touches in one column, and forms each soft-threshold value when it is
   visited. Agrees with `blasso()` to 1e-14 with the same iteration counts,
   warm starts included. `options(isotwas.mrce_reference = TRUE)` restores
-  the old kernel. `compute_mrce()` gains `fold_cache`, which `compute_isotwas()`
-  uses to compute the folds' variance filters and cross-products once for all
-  `omega_nlambda` Omegas rather than once per Omega. It also computes the
+  the old kernel. `compute_isotwas()` computes each fold's variance filters
+  and cross-products once for all `omega_nlambda` Omegas. It also computes the
   cor.test p-value only at the selected lambda, the only one used. 3.4-7.2x
   faster for one Omega, 4.5-7.1x for `compute_isotwas()`'s 10 Omegas.
 
@@ -107,27 +161,34 @@ genes).
 
 ## Changes to fitted models
 
-* Every method that tunes something is now scored by nested
-  cross-validation. **This changes the cross-validated R-squared and
-  p-values of published models, and so which method `compute_isotwas()`
-  selects.** The weights do not change, though which fits are emptied for
-  carrying no signal can.
+* `univariate_susie()`'s cross-validated predictions now include each fold's
+  intercept. **This changes its cross-validated R-squared and p-values, and so
+  which method `compute_isotwas()` selects.** Without it the scores depended on
+  which allele was counted. SuSiE's weights do not change.
 
-  Each method chose its tuning parameters by cross-validation and was then
-  scored by the predictions of that same cross-validation:
+* `compute_finemap_regress()`'s cross-validated predictions also include each
+  fold's intercept, which changes its R-squared and p-values in the same way.
+  A SNP that the regression drops as collinear now counts as a zero effect in
+  that fold; before, it set the whole fold's predictions to 0. The model fitted
+  to all samples does not change.
+
+* Set `cv_mode = "nested"` to score tuned methods on outer folds.
+  **This can change cross-validated R-squared, P-values and the method
+  selected for each transcript.** Each method still estimates weights
+  from the full sample, though which fits are emptied can change.
+
+  Plain CV scores methods using the same predictions used for tuning:
   `univariate_elasticnet()` and `multivariate_elasticnet()` by glmnet's
   `lambda.min` (and, for the latter, each transcript's best alpha);
   `multivariate_sgl()`, `multivariate_mtlasso()` and
   `multivariate_graph_reg()` by their best penalty on the same folds;
   `compute_mrce()` and `compute_isotwas()`'s mrce_lasso by the best lambda
-  and Omega; `multivariate_spls()` by K and eta chosen by `cv.spls` on all
+  and Omega; `multivariate_spls()` by K and eta chosen by CV on all
   samples; and `multivariate_stacking()` by base-learner penalties and
-  stacking weights fitted to all samples. The held-out samples thus helped
-  choose the parameters they were predicted with. That biased each
-  method's R-squared upwards, the more so the more it searched, and tilted
-  selection toward those methods.
+  stacking weights fitted to all samples. This can inflate R-squared,
+  especially for methods that search more settings.
 
-  Now, for each fold, the method's whole tuning and fitting is rerun on that
+  In nested mode, each fold repeats tuning and fitting on that
   fold's training samples alone, with inner folds drawn from them, and the
   fit predicts the held-out samples. All methods use the same inner folds,
   except mtlasso's RMTL backend, whose `cvMTL()` draws its own. Each fold's
@@ -136,20 +197,17 @@ genes).
   and graph_reg no longer centre each fold by all samples' means.
   `multivariate_joinet()` was already nested, and `univariate_blup()` and
   `univariate_susie()` tune nothing outside their folds. Selection across
-  methods, and among the univariate methods, still takes the best score, and
-  the Omegas mrce_lasso chooses among are still estimated once from all
-  samples. A method called without `folds` draws its outer folds as
+  methods, and among the univariate methods, still takes the best score.
+  A method called without `folds` draws its outer folds as
   `compute_isotwas()` draws its shared ones.
 
-  Each tuned method runs about nfolds + 1 times as long. In simulations
+  Nested CV adds one refit per outer fold. In simulations
   (300 samples, 150 SNPs, 3 transcripts; 40 genes of pure noise and 40 with
   3 causal SNPs) with univariate (enet and SuSiE), mtlasso, graph_reg, spls
   and sgl, the share of pure-noise transcripts whose selected model scored
   above 0.01 fell from 17.5% to 10%; under noise, mtlasso, sgl and
   graph_reg no longer won far more often than spls; and `compute_isotwas()`
-  took about five times as long. There is no option to score without
-  nesting; to reproduce scores from earlier versions, install the last
-  commit before this change.
+  took about five times as long.
 
 * `univariate_blup()` now uses the standard ridge-BLUP prior, K = I, as in
   `rrBLUP::mixed.solve(y, Z = X, K = diag(m))`. **This changes published
@@ -309,6 +367,11 @@ genes).
   `lm()`, which makes the step about three times faster.
 
 ## Bug fixes
+
+* `compute_finemap_regress()` no longer stops with "subscript out of bounds"
+  when SNP names are not syntactic R names, such as `1:123:A:G`. The
+  regression returned those names in backticks, which `finemap_regress()` now
+  removes, so the `SNP` column of the fitted model matches the genotype names.
 
 * The compressed glmnet fits gave a SNP that does not vary within a fold's
   training samples a variance of about -1e-16 rather than 0, hence a NaN

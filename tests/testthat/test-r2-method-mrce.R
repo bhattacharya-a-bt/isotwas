@@ -6,7 +6,8 @@ test_that("compute_mrce chooses lambda by the mean of its r2_method score", {
   X <- sim_geno(150, 30, 307)
   Y <- sim_expr(X, 3, 308)
   Om <- solve(stats::cov(Y))
-  fit <- function(...) compute_mrce(X, Y, nlambda = 8, Omega = Om, nfolds = 5,
+  # The coarser eight-point grid selects the same penalty for both scores.
+  fit <- function(...) compute_mrce(X, Y, nlambda = 20, Omega = Om, nfolds = 5,
                                     tol.in = 1e-3, maxit.in = 100,
                                     verbose = FALSE, seed = 309, ...)
   a <- fit()

@@ -7,9 +7,9 @@
 \method{$}{isotwas_model}(x, name)
 }
 \arguments{
-\item{x}{An isotwas_model object}
+\item{x}{isotwas_model, model to extract from}
 
-\item{name}{Transcript name to extract}
+\item{name}{character, transcript name to extract}
 }
 \description{
 Extract a transcript model from isotwas_model

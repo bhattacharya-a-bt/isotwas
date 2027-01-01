@@ -16,7 +16,8 @@
   par = FALSE,
   n.cores = 1,
   r2_method = c("refit", "oos"),
-  floor_r2 = FALSE
+  floor_r2 = FALSE,
+  cv_mode = c("plain", "nested")
 )
 }
 \description{

@@ -2,7 +2,7 @@
 % Please edit documentation in R/bayes_factor.R
 \name{bayes_factor}
 \alias{bayes_factor}
-\title{Compute Bayes factors for TWAS Z-scores}
+\title{Score one causal configuration}
 \usage{
 bayes_factor(
   zscores,
@@ -16,20 +16,24 @@ bayes_factor(
 \arguments{
 \item{zscores}{numeric, vector of Z-scores}
 
-\item{idx_set}{character, ids of transcripts}
+\item{idx_set}{integer or character vector, distinct transcript IDs or indices.}
 
 \item{wcor}{numeric, correlation matrix from estimate_cor}
 
-\item{prior_chisq}{numeric, prior for chi-square mean}
+\item{prior_chisq}{numeric, total prior effect variance for a nonempty set.}
 
-\item{prb}{numeric, prior for causal configuration}
+\item{prb}{numeric, prior inclusion probability per transcript.}
 
-\item{use_log}{logical, use log of bayes factors}
+\item{use_log}{logical, return the log weight.}
 }
 \value{
-bayes factor vector
+One prior-weighted Bayes factor, on the log scale by default.
 }
 \description{
-The function runs a modified version of FOCUS's Bayes factor
-calculation
+Combine the Bayes factor for a transcript subset with its configuration prior.
+}
+\details{
+Each of the \eqn{k} included transcripts has an independent
+zero-mean Gaussian effect with variance \code{prior_chisq / k}.
+Use \code{\link{twas_finemap}} to normalize over configurations.
 }

@@ -9,13 +9,16 @@ get_resid(zscores, swld, wcor)
 \arguments{
 \item{zscores}{numeric, vector of Z-scores}
 
-\item{swld}{numeric, LD matrix}
+\item{swld}{matrix, second result of \code{\link{estimate_cor}} with
+intercept enabled.}
 
 \item{wcor}{numeric, correlation matrix from estimate_cor}
 }
 \value{
-residuals and residualized Z-scores
+A list of residual scores and the intercept Z-score. A degenerate
+  design leaves the scores unchanged and the intercept statistic missing.
 }
 \description{
-The function runs a modified version of FOCUS's residual calculation
+Remove a fitted common SNP effect from transcript scores using generalized
+least squares.
 }
