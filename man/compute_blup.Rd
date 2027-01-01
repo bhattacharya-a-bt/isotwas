@@ -18,10 +18,10 @@ compute_blup(
 )
 }
 \arguments{
-\item{X}{matrix of SNP dosages, samples in rows and SNPs in columns, with
+\item{X}{matrix, SNP dosages, samples in rows and SNPs in columns, with
 SNP IDs as column names and no missing values}
 
-\item{Y}{matrix of expression, samples in rows and one column per
+\item{Y}{matrix, expression, samples in rows and one column per
 transcript}
 
 \item{Omega}{matrix, precision matrix of \code{Y}; used only when
@@ -39,7 +39,7 @@ fitting}
 
 \item{n.cores}{int, not used by this method}
 
-\item{tx_names}{character vector of transcript names, in the order of the
+\item{tx_names}{character vector or NULL, transcript names in the order of the
 columns of \code{Y}; ignored if \code{Y} has column names}
 
 \item{seed}{int, random seed for drawing the folds}

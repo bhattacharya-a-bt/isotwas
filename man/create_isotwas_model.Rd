@@ -9,7 +9,7 @@ create_isotwas_model(method, transcripts, n_samples, n_snps)
 \arguments{
 \item{method}{character, name of the prediction method}
 
-\item{transcripts}{named list of transcript model results}
+\item{transcripts}{named list, transcript model results}
 
 \item{n_samples}{int, number of samples used for training}
 

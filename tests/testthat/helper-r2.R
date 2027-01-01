@@ -3,7 +3,8 @@
 
 #' Expect every transcript's R2 to be its prediction scored by `method`
 #'
-#' A model emptied for having no signal reports 0. At least one transcript
+#' A model emptied for having no signal reports 0, and an ensemble's
+#' transcript that no method could win reports NA. At least one transcript
 #' must have a real model, and on one of them the two definitions must
 #' differ, so that the check could fail.
 #'
@@ -19,7 +20,9 @@ expect_scored_by <- function(model, Y, method, floor = FALSE) {
   for (tx in names(model$transcripts)) {
     tm <- model$transcripts[[tx]]
     if (is.null(tm$weights) || nrow(tm$weights) == 0) {
-      expect_identical(tm$r2, 0)
+      # an ensemble's transcript without a winner has no fit to score
+      no_winner <- identical(tm$method, NA_character_)
+      expect_identical(tm$r2, if (no_winner) NA_real_ else 0)
       next
     }
     score <- function(m) {

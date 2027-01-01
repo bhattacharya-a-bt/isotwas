@@ -6,7 +6,7 @@
 #' Create an isotwas_model object
 #'
 #' @param method character, name of the prediction method
-#' @param transcripts named list of transcript model results
+#' @param transcripts named list, transcript model results
 #' @param n_samples int, number of samples used for training
 #' @param n_snps int, total number of SNPs in input
 #'
@@ -51,7 +51,7 @@ create_isotwas_model <- function(method,
 #' Helper function to create a properly structured transcript model
 #'
 #' @param transcript_id character, transcript/isoform identifier
-#' @param weights tibble/data.frame with SNP and Weight columns
+#' @param weights tibble/data.frame, with SNP and Weight columns
 #' @param r2 numeric, cross-validated R-squared
 #' @param pvalue numeric, p-value from prediction correlation
 #' @param predicted numeric vector, cross-validated predictions
@@ -75,7 +75,7 @@ create_transcript_model <- function(transcript_id,
 
 #' Print method for isotwas_model
 #'
-#' @param x An isotwas_model object
+#' @param x isotwas_model, model to print
 #' @param ... Additional arguments (unused)
 #'
 #' @export
@@ -90,9 +90,10 @@ print.isotwas_model <- function(x, ...) {
   cat("Performance Summary:\n")
   cat(sprintf("  Mean R2: %.4f\n", mean(x$summary$r2, na.rm = TRUE)))
   cat(sprintf("  Median R2: %.4f\n", median(x$summary$r2, na.rm = TRUE)))
-  cat(sprintf("  R2 range: [%.4f, %.4f]\n",
-              min(x$summary$r2, na.rm = TRUE),
-              max(x$summary$r2, na.rm = TRUE)))
+  # range() warns when no transcript has a score
+  r2 <- x$summary$r2
+  r2_range <- if (all(is.na(r2))) c(NA_real_, NA_real_) else range(r2, na.rm = TRUE)
+  cat(sprintf("  R2 range: [%.4f, %.4f]\n", r2_range[1], r2_range[2]))
   cat(sprintf("  Mean SNPs selected: %.1f\n",
               mean(x$summary$n_snps_selected, na.rm = TRUE)))
   cat("\n")
@@ -103,7 +104,7 @@ print.isotwas_model <- function(x, ...) {
 
 #' Summary method for isotwas_model
 #'
-#' @param object An isotwas_model object
+#' @param object isotwas_model, model to summarize
 #' @param ... Additional arguments (unused)
 #'
 #' @return A data.frame with per-transcript summary statistics
@@ -118,8 +119,8 @@ summary.isotwas_model <- function(object, ...) {
 
 #' Extract a transcript model from isotwas_model
 #'
-#' @param x An isotwas_model object
-#' @param name Transcript name to extract
+#' @param x isotwas_model, model to extract from
+#' @param name character, transcript name to extract
 #'
 #' @export
 `$.isotwas_model` <- function(x, name) {
@@ -134,8 +135,8 @@ summary.isotwas_model <- function(object, ...) {
 
 #' Subset isotwas_model by transcript name
 #'
-#' @param x An isotwas_model object
-#' @param i Transcript name(s) or index
+#' @param x isotwas_model, model to subset
+#' @param i character, int or logical vector, transcript name(s) or index
 #'
 #' @export
 `[.isotwas_model` <- function(x, i) {
@@ -148,8 +149,8 @@ summary.isotwas_model <- function(object, ...) {
 
 #' Get weights for all transcripts as a matrix
 #'
-#' @param model An isotwas_model object
-#' @param snps Optional character vector of SNP names to include (default: all)
+#' @param model isotwas_model, fitted transcript models
+#' @param snps character vector or NULL, SNP names to include (default: all)
 #'
 #' @return A matrix with SNPs as rows and transcripts as columns
 #'
@@ -184,7 +185,7 @@ get_weight_matrix <- function(model, snps = NULL) {
 
 #' Get predicted values as a matrix
 #'
-#' @param model An isotwas_model object
+#' @param model isotwas_model, fitted transcript models
 #'
 #' @return A matrix with samples as rows and transcripts as columns
 #'
@@ -204,13 +205,13 @@ get_prediction_matrix <- function(model) {
 
 #' Create an isotwas_result object
 #'
-#' @param best_models Named list of best models per transcript
-#' @param method_results List of isotwas_model objects (one per method)
-#' @param comparison_df Data frame comparing methods
-#' @param tx2gene Transcript to gene coefficients
-#' @param failed_methods Data frame of methods that errored, with the message
+#' @param best_models isotwas_model, best model per transcript
+#' @param method_results list or NULL, isotwas_model objects (one per method)
+#' @param comparison_df data.frame or NULL, comparison of methods
+#' @param tx2gene data.frame or NULL, transcript to gene coefficients
+#' @param failed_methods data.frame or NULL, methods that errored, with the message
 #'   each one failed with; NULL or a zero-row frame when all methods succeeded
-#' @param seed int, the random seed the run actually used
+#' @param seed int or NULL, the random seed the run actually used
 #'
 #' @return An isotwas_result object
 #'
@@ -238,7 +239,7 @@ create_isotwas_result <- function(best_models,
 
 #' Print method for isotwas_result
 #'
-#' @param x An isotwas_result object
+#' @param x isotwas_result, result to print
 #' @param ... Additional arguments (unused)
 #'
 #' @export
@@ -280,7 +281,7 @@ print.isotwas_result <- function(x, ...) {
 
 #' Summary method for isotwas_result
 #'
-#' @param object An isotwas_result object
+#' @param object isotwas_result, result to summarize
 #' @param ... Additional arguments (unused)
 #'
 #' @export
@@ -303,10 +304,10 @@ summary.isotwas_result <- function(object, ...) {
 #'
 #' Converts the old list-of-lists format to the new isotwas_model class
 #'
-#' @param model_list List in legacy format (list of lists with Transcript, Model, R2, P, Pred)
-#' @param method Character string identifying the method
-#' @param n_samples Number of samples
-#' @param n_snps Total number of SNPs
+#' @param model_list list, legacy format (list of lists with Transcript, Model, R2, P, Pred)
+#' @param method character, name of the method
+#' @param n_samples int, number of samples
+#' @param n_snps int, total number of SNPs
 #'
 #' @return An isotwas_model object
 #'

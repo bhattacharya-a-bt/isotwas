@@ -7,9 +7,9 @@
 \method{[}{isotwas_model}(x, i)
 }
 \arguments{
-\item{x}{An isotwas_model object}
+\item{x}{isotwas_model, model to subset}
 
-\item{i}{Transcript name(s) or index}
+\item{i}{character, int or logical vector, transcript name(s) or index}
 }
 \description{
 Subset isotwas_model by transcript name

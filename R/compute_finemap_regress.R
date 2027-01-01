@@ -1,18 +1,18 @@
 #' Fine-mapping and clustering SEs with SUR
 #'
-#' The function feature selects with SuSiE and runs SUR with cluster-robust
-#' SEs
+#' Cross-validate SNP selection and regression with sample-clustered standard errors.
 #'
 #' @param X matrix, design matrix of SNP dosages
 #' @param Y matrix, matrix of G mean isoform expression across columns
-#' @param Y.rep matrix, matrix of G isoform expression with replicates
-#' @param R int, number of replicates
-#' @param id vector, vector of sample ids showing rep to id
+#' @param Y.rep matrix, one expression block per replicate in X and Y row order.
+#' @param R int or NULL, number of replicates per sample.
+#' @param id factor vector, one sample ID per row of Y.rep. Levels must follow
+#'   X and Y row order.
 #' @param verbose logical
 #' @param tx_names vector, character vector of tx names - order of columns of Y
 #' @param seed int, random seed
 #' @param nfolds int, number of folds
-#' @param coverage numeric, covarage of credible sets
+#' @param coverage numeric, coverage of credible sets
 #'
 #' @return isoTWAS model list
 #'
@@ -50,6 +50,8 @@ compute_finemap_regress <- function(X,
         colnames(Y) = tx_names
     }
 
+    restore <- .rng_restorer(Y.rep, id, seed)
+    on.exit(restore(), add = TRUE)
     set.seed(seed)
     train.folds = caret::createFolds(1:nrow(Y),
                                      k = nfolds,
@@ -60,37 +62,38 @@ compute_finemap_regress <- function(X,
     for (tr in 1:nfolds){
 
         Y.tr = Y[train.folds[[tr]],]
-        X.tr = X[train.folds[[tr]],]
-        X.test = X[-train.folds[[tr]],]
-        colnames(X.test) = sapply(colnames(X.test),
-                                  function(x) paste0('`',x,'`'))
+        X.tr = X[train.folds[[tr]],,drop=FALSE]
+        X.test = X[-train.folds[[tr]],,drop=FALSE]
         id.tr = as.character(id[id %in% levels(id)[train.folds[[tr]]]])
         id.tr = as.factor(id.tr)
         Y.rep.tr = Y.rep[id %in% levels(id)[train.folds[[tr]]],]
-        B.cur = finemap_regress(X = X.tr,
-                                Y = Y.tr,
-                                Y.rep = Y.rep.tr,
-                                R = R,
-                                id = id.tr,
-                                verbose = F,
-                                tx_names = NULL,
-                                coverage = coverage)$Coef[-1,]
-        colnames(X.test) = sapply(strsplit(colnames(X.test),'`'),
-                                  function(x) x[2])
-        pred[-train.folds[[tr]],] = X.test[,rownames(B.cur)] %*% B.cur
+        B.cur = .finemap_regress(X = X.tr,
+                                 Y = Y.tr,
+                                 Y.rep = Y.rep.tr,
+                                 R = R,
+                                 id = id.tr,
+                                 verbose = F,
+                                 tx_names = NULL,
+                                 coverage = coverage)$Coef
+        # lm_robust gives NA to a SNP collinear with the others: it is dropped
+        B.cur[is.na(B.cur)] = 0
+        slopes = B.cur[-1,,drop=FALSE]
+        pred[-train.folds[[tr]],] =
+            sweep(X.test[,rownames(slopes),drop=FALSE] %*% slopes, 2,
+                  B.cur[1,], "+")
 
     }
     pred[is.na(pred)] = 0
 
     r2.vec = sapply(1:ncol(Y),calc.r2,Y,pred)
-    final.model = finemap_regress(X = X,
-                                  Y = Y,
-                                  Y.rep = Y.rep,
-                                  R = R,
-                                  id = id,
-                                  verbose = F,
-                                  tx_names = NULL,
-                                  coverage = coverage)
+    final.model = .finemap_regress(X = X,
+                                   Y = Y,
+                                   Y.rep = Y.rep,
+                                   R = R,
+                                   id = id,
+                                   verbose = F,
+                                   tx_names = NULL,
+                                   coverage = coverage)
 
     modelList = list()
     for (i in 1:ncol(Y)){

@@ -22,11 +22,12 @@ compute_finemap_regress(
 
 \item{Y}{matrix, matrix of G mean isoform expression across columns}
 
-\item{Y.rep}{matrix, matrix of G isoform expression with replicates}
+\item{Y.rep}{matrix, one expression block per replicate in X and Y row order.}
 
-\item{R}{int, number of replicates}
+\item{R}{int or NULL, number of replicates per sample.}
 
-\item{id}{vector, vector of sample ids showing rep to id}
+\item{id}{factor vector, one sample ID per row of Y.rep. Levels must follow
+X and Y row order.}
 
 \item{nfolds}{int, number of folds}
 
@@ -34,7 +35,7 @@ compute_finemap_regress(
 
 \item{tx_names}{vector, character vector of tx names - order of columns of Y}
 
-\item{coverage}{numeric, covarage of credible sets}
+\item{coverage}{numeric, coverage of credible sets}
 
 \item{seed}{int, random seed}
 }
@@ -42,7 +43,6 @@ compute_finemap_regress(
 isoTWAS model list
 }
 \description{
-The function feature selects with SuSiE and runs SUR with cluster-robust
-SEs
+Cross-validate SNP selection and regression with sample-clustered standard errors.
 }
 \keyword{internal}

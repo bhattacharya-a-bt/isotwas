@@ -7,11 +7,12 @@
 convert_model(model, snp_annot = NULL, snp_var = NULL)
 }
 \arguments{
-\item{model, }{isotwas model}
+\item{model}{list, isotwas model}
 
-\item{snp_annot, }{annotations for SNPs, typically map obj from bigsnpr}
+\item{snp_annot}{data frame or NULL, annotations for SNPs, typically map obj
+from bigsnpr}
 
-\item{snp_var, }{column name of SNP marker id}
+\item{snp_var}{character or NULL, column name of SNP marker id}
 }
 \value{
 tibble of the model

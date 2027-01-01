@@ -7,7 +7,7 @@
 \method{print}{isotwas_result}(x, ...)
 }
 \arguments{
-\item{x}{An isotwas_result object}
+\item{x}{isotwas_result, result to print}
 
 \item{...}{Additional arguments (unused)}
 }

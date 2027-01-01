@@ -127,19 +127,19 @@ test_that("an NA R2 is scored as empty_r2", {
     expect_equal(legacy$r2_comparison["t1", "A"], 0)
 })
 
-test_that("empty_r2 = 0 keeps the historical scoring of an empty model", {
+test_that("empty_r2 = 0 displays an empty model as 0 but never selects it", {
 
-    # An empty model scored 0 outranks a real model whose adjusted R2 is
-    # negative, and is then emitted as that transcript's weights. This is what
-    # r2_scale = 'legacy' uses.
+    # The 0 is a display value (r2_scale = 'legacy'), not a score: an empty
+    # model has no predictor to score. It used to outrank a real model whose
+    # adjusted R2 is negative and be emitted as that transcript's weights.
     empty <- mk_model("A", c(0.40), n_snps = 0L)
     real <- mk_model("B", c(-0.01), n_snps = 30L)
 
     got <- get_best_isotwas(list(empty, real), G = 1, empty_r2 = 0)
 
     expect_equal(got$r2_comparison["t1", "A"], 0)
-    expect_identical(got$best_methods$best_method, "A")
-    expect_identical(nrow(got$transcripts[["t1"]]$weights), 0L)
+    expect_identical(got$best_methods$best_method, "B")
+    expect_identical(nrow(got$transcripts[["t1"]]$weights), 30L)
 })
 
 test_that("by default a real model beats an empty one", {

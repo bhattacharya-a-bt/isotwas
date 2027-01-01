@@ -20,11 +20,13 @@ finemap_regress(
 
 \item{Y}{matrix, matrix of G mean isoform expression across columns}
 
-\item{Y.rep}{matrix, matrix of G isoform expression with replicates}
+\item{Y.rep}{matrix, replicate expression, one block per replicate in
+the same sample order as X and Y.}
 
-\item{R}{int, number of replicates}
+\item{R}{int or NULL, number of replicates per sample.}
 
-\item{id}{vector, vector of sample ids showing rep to id}
+\item{id}{vector, sample ID for each row of Y.rep. IDs define clusters;
+they do not reorder the rows.}
 
 \item{verbose}{logical}
 
@@ -33,10 +35,11 @@ finemap_regress(
 \item{coverage}{numeric, coverage of credible set}
 }
 \value{
-data frame of elastic net, lasso, and LMM based predictions
+A list of coefficients (\code{Coef}), standard errors (\code{SE})
+  and residual variances (\code{Error_Var}).
 }
 \description{
-The function feature selects with SuSiE and runs SUR with cluster-robust
-SEs
+Select SNPs with SuSiE and fit a multivariate regression with
+sample-clustered standard errors.
 }
 \keyword{internal}

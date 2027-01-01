@@ -22,7 +22,8 @@ multivariate_mtlasso(
   backend = c("fast", "rmtl"),
   r2_method = c("refit", "oos"),
   floor_r2 = FALSE,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -30,21 +31,17 @@ multivariate_mtlasso(
 
 \item{Y}{matrix, matrix of isoform expression across columns (n x q)}
 
-\item{regularization}{character, type of multi-task regularization:
-\itemize{
-  \item "L21": L2,1 norm (row sparsity) - same SNPs selected across isoforms
-  \item "Trace": trace norm (low-rank) - isoforms share latent structure (RMTL only)
-  \item "Lasso": standard lasso applied jointly (RMTL only)
-}}
+\item{regularization}{character, penalty: "L21" selects shared SNPs, "Trace"
+fits a low-rank model, and "Lasso" fits a joint lasso.}
 
 \item{lambda}{numeric or NULL, regularization parameter. If NULL, selected by CV.}
 
-\item{lambda_seq}{numeric vector, sequence of lambda values to try in CV.
+\item{lambda_seq}{numeric vector or NULL, sequence of lambda values to try in CV.
 If NULL, automatically generates a sequence.}
 
 \item{nlambda}{int, number of lambda values if lambda_seq is NULL}
 
-\item{lambda_min_ratio}{numeric, ratio of min to max lambda}
+\item{lambda_min_ratio}{numeric, ratio of minimum to maximum penalty in (0, 1].}
 
 \item{Lam2}{numeric, ridge penalty parameter (for RMTL backend). Default 0.}
 
@@ -60,27 +57,20 @@ If NULL, automatically generates a sequence.}
 
 \item{n.cores}{int, number of cores for parallel processing}
 
-\item{backend}{character, implementation to use:
-\itemize{
-  \item "fast": Custom fast implementation optimized for shared X (default)
-  \item "rmtl": Use RMTL package (slower, but supports Trace/Lasso regularization)
-}}
+\item{backend}{character, use "fast" for L21 (default). Trace and Lasso
+require "rmtl".}
 
-\item{r2_method}{character, how the cross-validated R-squared is scored:
-"refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-calc.r2() and the other methods use, or "oos", the direct out-of-sample
-R-squared 1 - SS_res/SS_tot that this method used before.
-compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.}
+\item{r2_method}{character, "refit" (default) uses adjusted R-squared from
+lm(obs ~ pred); "oos" uses 1 - SS_res/SS_tot.}
 
 \item{floor_r2}{logical, clamp a negative R-squared to 0, as earlier
 versions did. Default FALSE.}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.
-The fast backend uses them both to choose lambda and to score R2; the
-rmtl backend draws its own.}
+\item{folds}{list, int vector or NULL, training indices per fold (list) or
+one fold label (1 to K) per sample. The rmtl backend draws its own.}
+
+\item{cv_mode}{character, "plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.}
 }
 \value{
 isotwas_model object containing:
@@ -92,20 +82,11 @@ isotwas_model object containing:
   }
 }
 \description{
-Fits a multi-task LASSO model for multivariate isoform prediction.
-This method encourages joint feature selection across isoforms
-using L21 regularization (row sparsity on the coefficient matrix).
+Predict transcripts jointly using a shared set of SNPs with the L21 penalty.
 }
 \details{
-The L21 penalty enforces that the same SNPs are selected or excluded across
-all isoforms, which is appropriate when SNPs are expected to have shared
-effects on multiple isoforms of the same gene.
-
-The cross-validated R-squared comes from nested cross-validation:
-  each fold chooses lambda by cross-validation within its own training
-  samples, and predicts its held-out samples with that fit. The weights are
-  the fit to all samples.
-
+In nested mode each outer training set selects lambda before predicting
+its holdout. Final weights use all samples.
 
 The L21 regularization solves:
 \deqn{\min_W \frac{1}{2n}||Y - XW||_F^2 + \lambda ||W||_{2,1}}
@@ -113,6 +94,9 @@ The L21 regularization solves:
 where \eqn{||W||_{2,1} = \sum_j ||W_j||_2} is the sum of L2 norms of rows,
 encouraging entire rows (SNPs) to be zero or non-zero together.
 
-The fast backend exploits the shared X structure by precomputing X'X once,
-making it much faster than general-purpose MTL solvers.
+Fast L21 uses training means and optional training SNP scales. Automatic
+paths compare fractions of the training maximum; supplied penalties remain
+absolute. Empty fits and predictions without positive correlation receive a
+nominal P-value of one. Inspect \code{converged} and \code{cv_converged}
+for final and cross-validation fits.
 }

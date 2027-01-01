@@ -10,7 +10,7 @@ extern void blasso(void *, void *, void *, void *, void *, void *, void *, void 
 
 /* src/rowcd.c */
 extern SEXP isotwas_rowcd(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP,
-                          SEXP, SEXP, SEXP, SEXP, SEXP);
+                          SEXP, SEXP, SEXP);
 
 /* src/mrce-fast.c */
 extern SEXP isotwas_blasso_fast(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -22,7 +22,7 @@ static const R_CMethodDef CEntries[] = {
 
 static const R_CallMethodDef CallEntries[] = {
     /* src/rowcd.c */
-    {"isotwas_rowcd", (DL_FUNC) &isotwas_rowcd, 13},
+    {"isotwas_rowcd", (DL_FUNC) &isotwas_rowcd, 11},
     /* src/mrce-fast.c */
     {"isotwas_blasso_fast", (DL_FUNC) &isotwas_blasso_fast, 8},
     {NULL, NULL, 0}

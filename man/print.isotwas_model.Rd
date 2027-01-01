@@ -7,7 +7,7 @@
 \method{print}{isotwas_model}(x, ...)
 }
 \arguments{
-\item{x}{An isotwas_model object}
+\item{x}{isotwas_model, model to print}
 
 \item{...}{Additional arguments (unused)}
 }

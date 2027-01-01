@@ -14,9 +14,14 @@ estimate_cor(wmat, ldmat, intercept = F)
 \item{intercept}{logical, T/F if including an intercept}
 }
 \value{
-correlation between GReX with/without intercept
+A list containing the transcript correlation and, if requested,
+  the variance-standardized transposed weights times LD (otherwise NA).
 }
 \description{
-The function runs a modified version of FOCUS's correlation matrix
-estimation
+Calculate the correlation of genetically predicted expression under LD.
+}
+\details{
+Use matching SNP order and allele coding. Each transcript must
+  have positive genetic variance. The function checks the projected
+  correlation; the full SNP LD matrix must come from a valid reference.
 }

@@ -1,223 +1,185 @@
 /*
- * Row-wise block coordinate descent shared by multivariate_sgl,
+ * Row-wise coordinate descent shared by multivariate_sgl,
  * multivariate_mtlasso and multivariate_graph_reg.
  *
- * These reproduce the R solvers .fit_sgl_r, .fit_mtl_l21_r and
- * .fit_graph_reg_r update for update: the same cyclic order over SNPs, the
- * same row update and the same stopping rule (largest absolute coefficient
- * change in a sweep below tol). Only the way the partial-residual gradient
- * is obtained differs, so results agree to rounding error.
+ * With g = X_j'R_{-j} / n the partial-residual gradient of row j and
+ * d = X_j'X_j / n, a sweep replaces each row b of B in turn:
+ *   L NULL   sparse group lasso (L21 when l1 = 0), the exact minimiser
+ *              s = soft(g, l1);  b = max(0, 1 - l2 / ||s||) s / d
+ *   L given  graph-regularised elastic net, one exact scalar minimiser per
+ *            response k
+ *              b_k = soft(g_k - lg sum_{m != k} L_km b_m, l1)
+ *                    / (d + l2 + lg L_kk)
+ *            cycling over k until the row settles, at most ROW_CYCLES times:
+ *            a large lg ties the row together, and a cycle costs q^2 where
+ *            another sweep costs a pass over the data
+ * A column with d = 0 gets a zero row. Sweeps stop when no coefficient moves
+ * by tol or more. The R references .fit_sgl_r, .fit_mtl_l21_r and
+ * .fit_graph_reg_r make the same updates in the same order.
  *
- * Two ways to get the gradient X_j' R / n for row j:
- *   covariance mode  keeps C = X'Y - X'X B (p x q) and updates it with one
- *                    column of X'X when a row changes: O(q) per row visited,
- *                    O(p q) per row that changes.
- *   naive mode       keeps the residual R = Y - X B (n x q): O(n q) per row
- *                    visited. Used when X'X would be too large to hold.
- *
- * Row updates, with g the partial-residual gradient (X_j' R_{-j} / n),
- * d = X_j' X_j / n:
- *   type 0  sparse group lasso   s = soft(g, l1); new = max(0, 1 - l2 /
- *                                (d ||s|| + 1e-10)) s / d
- *   type 1  L21 multi-task lasso new = (1 - l1 / ||g||) g / d if ||g|| > l1
- *   type 2  elastic net          new = soft(g, l1) / (d + l2)
- *   type 3  graph-regularised    u = (d + l2) I + lg L)^{-1} g, solved with
- *                                L = V diag(ev) V'; new = soft(u, l1 / (d +
- *                                l2 + lg))
+ * The gradient comes from one of
+ *   residual mode    R = Y - X B (n x q)
+ *   covariance mode  C = X'Y - X'X B (p x q), when G = X'X is given
+ * which agree to rounding error.
  */
 
 #include <R.h>
 #include <Rinternals.h>
 #include <R_ext/Utils.h>
-#include <math.h>
+#include <Rmath.h>
 #include <string.h>
+
+#define ROW_CYCLES 20
 
 static inline double soft1(double x, double t)
 {
     double a = fabs(x) - t;
-    if (a > 0.0) return (x > 0.0) ? a : ((x < 0.0) ? -a : 0.0);
-    return 0.0;
+    return (a > 0.0) ? copysign(a, x) : 0.0;
 }
 
-/* Compute the new row in out[] from gradient g[] (length q). */
-static void row_update(int type, int q, const double *g, double d,
-                       double l1, double l2, double lg,
-                       const double *V, const double *ev,
-                       double *work, double *out)
+/* b: the current row on entry, the new row on exit */
+static void row_update(int q, const double *g, double d, double l1, double l2,
+                       double lg, const double *L, double tol, double *b)
 {
-    int k, m;
-    if (type == 0) {
-        double ns = 0.0;
-        for (k = 0; k < q; k++) {
-            out[k] = soft1(g[k], l1);
-            ns += out[k] * out[k];
+    if (L) {
+        double change = R_PosInf;
+        for (int cycle = 0; cycle < ROW_CYCLES && change >= tol / 10; cycle++) {
+            change = 0.0;
+            for (int k = 0; k < q; k++) {
+                const double *Lk = L + (size_t) q * k;
+                double off = 0.0, old = b[k];
+                for (int m = 0; m < q; m++) if (m != k) off += Lk[m] * b[m];
+                b[k] = soft1(g[k] - lg * off, l1) / (d + l2 + lg * Lk[k]);
+                change = fmax2(change, fabs(b[k] - old));
+            }
         }
-        ns = sqrt(ns);
-        if (ns > 0.0) {
-            double sh = 1.0 - l2 / (d * ns + 1e-10);
-            if (sh < 0.0) sh = 0.0;
-            for (k = 0; k < q; k++) out[k] = sh * out[k] / d;
-        } else {
-            for (k = 0; k < q; k++) out[k] = 0.0;
-        }
-    } else if (type == 1) {
-        double gn = 0.0;
-        for (k = 0; k < q; k++) gn += g[k] * g[k];
-        gn = sqrt(gn);
-        if (gn > l1) {
-            double sh = 1.0 - l1 / gn;
-            for (k = 0; k < q; k++) out[k] = sh * g[k] / d;
-        } else {
-            for (k = 0; k < q; k++) out[k] = 0.0;
-        }
-    } else if (type == 2) {
-        double den = d + l2;
-        for (k = 0; k < q; k++) out[k] = soft1(g[k], l1) / den;
-    } else {
-        /* work[0..q-1] = V' g / (d + l2 + lg ev) */
-        for (m = 0; m < q; m++) {
-            double s = 0.0;
-            const double *vm = V + (size_t)m * q;
-            for (k = 0; k < q; k++) s += vm[k] * g[k];
-            work[m] = s / (d + l2 + lg * ev[m]);
-        }
-        double thr = l1 / (d + l2 + lg);
-        for (k = 0; k < q; k++) {
-            double u = 0.0;
-            for (m = 0; m < q; m++) u += V[k + (size_t)m * q] * work[m];
-            out[k] = soft1(u, thr);
-        }
+        return;
     }
+    double norm = 0.0;
+    for (int k = 0; k < q; k++) {
+        b[k] = soft1(g[k], l1);
+        norm += b[k] * b[k];
+    }
+    norm = sqrt(norm);
+    double scale = (norm > l2) ? (1.0 - l2 / norm) / d : 0.0;
+    for (int k = 0; k < q; k++) b[k] *= scale;
+}
+
+static inline void subtract(double *y, const double *x, double a, int len)
+{
+    for (int i = 0; i < len; i++) y[i] -= x[i] * a;
+}
+
+static void check_matrix(SEXP x, int nr, int nc, const char *name)
+{
+    if (!isReal(x) || !isMatrix(x) || nrows(x) != nr || ncols(x) != nc)
+        error("%s must be a %d x %d double matrix", name, nr, nc);
+}
+
+static void check_nonneg(SEXP x, int len, const char *name)
+{
+    if (!isReal(x) || XLENGTH(x) != len)
+        error("%s must be a double vector of length %d", name, len);
+    for (int i = 0; i < len; i++)
+        if (!R_FINITE(REAL(x)[i]) || REAL(x)[i] < 0.0)
+            error("%s must be finite and nonnegative", name);
 }
 
 /*
- * isotwas_rowcd(G, XtY, X, Y, B0, n, type, pars, V, ev, maxit, tol)
- *   G, XtY  : X'X (p x p) and X'Y (p x q), unscaled; covariance mode
- *   X, Y    : n x p and n x q; naive mode (used when G is NULL)
- *   B0      : p x q warm start
- *   d       : length-p X_j'X_j / n, the curvature the R solvers use
- *   pars    : c(l1, l2, lg)
- * Returns list(B, iter).
+ * X, Y      n x p and n x q
+ * G, XtY    X'X and X'Y, or NULL for residual mode
+ * B0        p x q start
+ * d         length-p X_j'X_j / n
+ * pars      c(l1, l2, lg)
+ * L         q x q symmetric, or NULL
+ * budget    residual mode returns early once covariance mode would have saved
+ *           more than this many multiplications of a dot product, but never
+ *           before the first sweep, which is all that an all-zero fit needs
+ * Returns list(B, iter, converged, saved).
  */
-SEXP isotwas_rowcd(SEXP sG, SEXP sXtY, SEXP sX, SEXP sY, SEXP sB0, SEXP sD,
-                   SEXP sN, SEXP sType, SEXP sPars, SEXP sV, SEXP sEv,
-                   SEXP sMaxit, SEXP sTol)
+SEXP isotwas_rowcd(SEXP sX, SEXP sY, SEXP sG, SEXP sXtY, SEXP sB0, SEXP sD,
+                   SEXP sPars, SEXP sL, SEXP sMaxit, SEXP sTol, SEXP sBudget)
 {
+    if (!isMatrix(sX) || !isMatrix(sB0)) error("X and B0 must be matrices");
     const int cov = !isNull(sG);
-    const int *dim = INTEGER(getAttrib(sB0, R_DimSymbol));
-    const int pp = dim[0], q = dim[1];
-    const double n = asReal(sN);
-    const int type = asInteger(sType);
+    const int nobs = nrows(sX), p = ncols(sX), q = ncols(sB0);
+    if (nobs < 1 || p < 1 || q < 1) error("X and Y must not be empty");
+    check_matrix(sX, nobs, p, "X");
+    check_matrix(sY, nobs, q, "Y");
+    check_matrix(sB0, p, q, "B0");
+    if (cov) {
+        check_matrix(sG, p, p, "G");
+        check_matrix(sXtY, p, q, "XtY");
+    }
+    if (!isNull(sL)) check_matrix(sL, q, q, "L");
+    check_nonneg(sD, p, "d");
+    check_nonneg(sPars, 3, "pars");
+
+    const double n = nobs, tol = asReal(sTol), budget = asReal(sBudget);
     const double l1 = REAL(sPars)[0], l2 = REAL(sPars)[1], lg = REAL(sPars)[2];
+    const double *L = isNull(sL) ? NULL : REAL(sL), *d = REAL(sD);
     const int maxit = asInteger(sMaxit);
-    const double tol = asReal(sTol);
-    const double *d = REAL(sD);
-    const double *V = (type == 3) ? REAL(sV) : NULL;
-    const double *ev = (type == 3) ? REAL(sEv) : NULL;
+    if (maxit < 0 || !R_FINITE(tol) || tol < 0.0 || ISNAN(budget))
+        error("maxit, tol or budget is invalid");
+
+    /* M holds what the gradient is read from: C, or R with X as its design */
+    const double *D = REAL(cov ? sG : sX);
+    const int len = cov ? p : nobs;
+    double *M = (double *) R_alloc((size_t) len * q, sizeof(double));
+    memcpy(M, REAL(cov ? sXtY : sY), sizeof(double) * len * q);
 
     SEXP sB = PROTECT(duplicate(sB0));
     double *B = REAL(sB);
     double *g = (double *) R_alloc(q, sizeof(double));
-    double *bn = (double *) R_alloc(q, sizeof(double));
-    double *work = (double *) R_alloc(q, sizeof(double));
-    double *delta = (double *) R_alloc(q, sizeof(double));
+    double *b = (double *) R_alloc(q, sizeof(double));
+    const size_t P = p, N = len;
 
-    int nobs = 0;
-    double *C = NULL, *Rr = NULL;
-    const double *G = NULL, *X = NULL;
-    size_t P = (size_t) pp;
+    for (int j = 0; j < p; j++)
+        for (int k = 0; k < q; k++)
+            if (B[j + P * k] != 0.0)
+                subtract(M + N * k, D + N * j, B[j + P * k], len);
 
-    if (cov) {
-        G = REAL(sG);
-        C = (double *) R_alloc(P * q, sizeof(double));
-        memcpy(C, REAL(sXtY), sizeof(double) * P * q);
-        for (int j = 0; j < pp; j++) {
-            for (int k = 0; k < q; k++) {
-                double b = B[j + P * k];
-                if (b != 0.0) {
-                    const double *gj = G + P * j;
-                    double *ck = C + P * k;
-                    for (int a = 0; a < pp; a++) ck[a] -= gj[a] * b;
-                }
-            }
-        }
-    } else {
-        X = REAL(sX);
-        nobs = nrows(sX);
-        size_t N = (size_t) nobs;
-        Rr = (double *) R_alloc(N * q, sizeof(double));
-        memcpy(Rr, REAL(sY), sizeof(double) * N * q);
-        for (int j = 0; j < pp; j++) {
-            for (int k = 0; k < q; k++) {
-                double b = B[j + P * k];
-                if (b != 0.0) {
-                    const double *xj = X + N * j;
-                    double *rk = Rr + N * k;
-                    for (int i = 0; i < nobs; i++) rk[i] -= xj[i] * b;
-                }
-            }
-        }
-    }
-
-    int iter;
-    for (iter = 1; iter <= maxit; iter++) {
+    int iter = 0, converged = 0;
+    double saved = 0.0;
+    while (iter < maxit && !converged && (cov || iter == 0 || saved <= budget)) {
         R_CheckUserInterrupt();
-        double max_change = 0.0;
-        for (int j = 0; j < pp; j++) {
-            if (cov) {
-                for (int k = 0; k < q; k++)
-                    g[k] = C[j + P * k] / n + d[j] * B[j + P * k];
-            } else {
-                size_t N = (size_t) nobs;
-                const double *xj = X + N * j;
-                for (int k = 0; k < q; k++) {
-                    const double *rk = Rr + N * k;
-                    double s = 0.0;
-                    for (int i = 0; i < nobs; i++) s += xj[i] * rk[i];
-                    g[k] = s / n + d[j] * B[j + P * k];
-                }
-            }
-            row_update(type, q, g, d[j], l1, l2, lg, V, ev, work, bn);
-            int changed = 0;
+        iter++;
+        double max_change = 0.0, changed = 0.0;
+        for (int j = 0; j < p; j++) {
+            const double *dj = D + N * j;
             for (int k = 0; k < q; k++) {
-                double old = B[j + P * k];
-                delta[k] = bn[k] - old;
-                if (delta[k] != 0.0) changed = 1;
-                double ac = fabs(delta[k]);
-                if (ac > max_change || ISNAN(ac)) max_change = ac;
-                B[j + P * k] = bn[k];
+                const double *mk = M + N * k;
+                double s = 0.0;
+                if (cov) s = mk[j];
+                else for (int i = 0; i < nobs; i++) s += dj[i] * mk[i];
+                b[k] = B[j + P * k];
+                g[k] = s / n + d[j] * b[k];
             }
-            if (!changed) continue;
-            if (cov) {
-                const double *gj = G + P * j;
-                for (int k = 0; k < q; k++) {
-                    double dk = delta[k];
-                    if (dk == 0.0) continue;
-                    double *ck = C + P * k;
-                    for (int a = 0; a < pp; a++) ck[a] -= gj[a] * dk;
-                }
-            } else {
-                size_t N = (size_t) nobs;
-                const double *xj = X + N * j;
-                for (int k = 0; k < q; k++) {
-                    double dk = delta[k];
-                    if (dk == 0.0) continue;
-                    double *rk = Rr + N * k;
-                    for (int i = 0; i < nobs; i++) rk[i] -= xj[i] * dk;
-                }
+            if (d[j] > 0.0) row_update(q, g, d[j], l1, l2, lg, L, tol, b);
+            else memset(b, 0, sizeof(double) * q);
+            for (int k = 0; k < q; k++) {
+                double delta = b[k] - B[j + P * k];
+                if (delta == 0.0) continue;
+                if (fabs(delta) > max_change || ISNAN(delta))
+                    max_change = fabs(delta);
+                B[j + P * k] = b[k];
+                subtract(M + N * k, dj, delta, len);
+                changed++;
             }
         }
-        if (max_change < tol) break;
+        converged = max_change < tol;
+        /* covariance mode skips the dot products but updates p entries
+           instead of n per change; an update costs about a quarter of a dot
+           product of the same length */
+        saved += (n - 1.0) * p * q + changed * (n - p) / 4.0;
     }
-    if (iter > maxit) iter = maxit;
 
-    SEXP out = PROTECT(allocVector(VECSXP, 2));
-    SEXP nms = PROTECT(allocVector(STRSXP, 2));
+    const char *names[] = {"B", "iter", "converged", "saved", ""};
+    SEXP out = PROTECT(mkNamed(VECSXP, names));
     SET_VECTOR_ELT(out, 0, sB);
     SET_VECTOR_ELT(out, 1, ScalarInteger(iter));
-    SET_STRING_ELT(nms, 0, mkChar("B"));
-    SET_STRING_ELT(nms, 1, mkChar("iter"));
-    setAttrib(out, R_NamesSymbol, nms);
-    UNPROTECT(3);
+    SET_VECTOR_ELT(out, 2, ScalarLogical(converged));
+    SET_VECTOR_ELT(out, 3, ScalarReal(saved));
+    UNPROTECT(2);
     return out;
 }

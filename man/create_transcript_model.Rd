@@ -9,7 +9,7 @@ create_transcript_model(transcript_id, weights, r2, pvalue, predicted)
 \arguments{
 \item{transcript_id}{character, transcript/isoform identifier}
 
-\item{weights}{tibble/data.frame with SNP and Weight columns}
+\item{weights}{tibble/data.frame, with SNP and Weight columns}
 
 \item{r2}{numeric, cross-validated R-squared}
 

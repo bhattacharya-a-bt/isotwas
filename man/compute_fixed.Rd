@@ -13,11 +13,11 @@ compute_fixed(X, Y, lam2, Omega, tol.in, maxit.in, silent)
 
 \item{lam2}{numeric, lambda penalty for LASSO}
 
-\item{Omega}{matrix, precision matrix of Y}
+\item{Omega}{matrix, symmetric precision of Y}
 
 \item{tol.in}{numeric, tolerance for objective difference}
 
-\item{maxit.in}{int, maximum number of iteractions}
+\item{maxit.in}{int, maximum number of iterations}
 
 \item{silent}{logical}
 }
@@ -25,6 +25,6 @@ compute_fixed(X, Y, lam2, Omega, tol.in, maxit.in, silent)
 list of MRCE estimates
 }
 \description{
-The function trains multivariate lasso with a given covariance estimate
+Fit multivariate lasso at a fixed penalty and response precision.
 }
 \keyword{internal}

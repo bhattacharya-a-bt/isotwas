@@ -14,18 +14,18 @@ create_isotwas_result(
 )
 }
 \arguments{
-\item{best_models}{Named list of best models per transcript}
+\item{best_models}{isotwas_model, best model per transcript}
 
-\item{method_results}{List of isotwas_model objects (one per method)}
+\item{method_results}{list or NULL, isotwas_model objects (one per method)}
 
-\item{comparison_df}{Data frame comparing methods}
+\item{comparison_df}{data.frame or NULL, comparison of methods}
 
-\item{tx2gene}{Transcript to gene coefficients}
+\item{tx2gene}{data.frame or NULL, transcript to gene coefficients}
 
-\item{failed_methods}{Data frame of methods that errored, with the message
+\item{failed_methods}{data.frame or NULL, methods that errored, with the message
 each one failed with; NULL or a zero-row frame when all methods succeeded}
 
-\item{seed}{int, the random seed the run actually used}
+\item{seed}{int or NULL, the random seed the run actually used}
 }
 \value{
 An isotwas_result object

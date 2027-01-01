@@ -1,7 +1,6 @@
 #' Multivariate sparse partial least squares
 #'
-#' The function trains multivariate spls for all
-#' isoform transcripts jointly
+#' Predict transcripts jointly with sparse partial least squares.
 #'
 #' @param X matrix, design matrix of SNP dosages
 #' @param Y matrix, matrix of G isoform expression across columns
@@ -11,20 +10,22 @@
 #' @param n.cores int, number of parallel cores
 #' @param tx_names vector, character vector of tx names in order of columns of Y
 #' @param seed int, random seed
-#' @param folds optional cross-validation folds: a list with one vector of
-#'   training-row indices per fold, or a vector of fold labels 1..K, one per
-#'   sample. NULL (the default) draws them from \code{seed} as before;
-#'   compute_isotwas passes every method the same folds.
+#' @param folds list, int vector or NULL, training indices per fold (list) or
+#'   one fold label (1 to K) per sample.
 #'
-#' @details The cross-validated R-squared comes from nested cross-validation:
-#'   each fold chooses K (at most 3) and eta by cross-validation within its own
-#'   training samples, and predicts its held-out samples with that fit. The
-#'   weights are the fit to all samples.
+#' @param cv_mode character, "plain" (default) scores held-out tuning predictions;
+#'   "nested" retunes within each outer training set.
 #'
-#' @return spls models
+#' @details
+#' The full-data fit chooses K (up to 3) and eta with the supplied or
+#' generated folds. Plain CV scores those choices on the same folds.
+#' Nested CV retunes on new inner folds within each outer training set.
+#' These inner folds do not preserve user-defined groups.
+#' Component extraction stops at numerical rank. A warning reports direction
+#' searches that cycle or reach their iteration limit.
 #'
-#' @importFrom spls cv.spls
-#' @importFrom spls spls
+#' @return An isotwas_model with transcript weights and CV predictions.
+#'
 #' @importFrom tibble tibble
 #' @importFrom rlist list.append
 #' @importFrom caret createFolds
@@ -39,7 +40,9 @@ multivariate_spls <- function(X,
                               par,
                               n.cores,
                               seed,
-                              folds = NULL){
+                              folds = NULL,
+                              cv_mode = c("plain", "nested")){
+                              cv_mode <- match.arg(cv_mode)
 
 
   if (!is.null(colnames(Y))){
@@ -52,98 +55,79 @@ multivariate_spls <- function(X,
     colnames(Y) = tx_names
   }
 
-  X = X[,apply(X,2,stats::sd) != 0]
+  X = as.matrix(X)
+  if (is.null(colnames(X))) colnames(X) = paste0("SNP", seq_len(ncol(X)))
+  X = X[, !.centre_cols(X)$constant, drop = FALSE]
+  # colnames() is NULL once every SNP is dropped
+  snp_names = as.character(colnames(X))
 
-  set.seed(seed)
-  train.folds = caret::createFolds(1:nrow(Y),
-                                   k = nfolds,
-                                   returnTrain = T)
-  if (!is.null(folds)) {
-    folds = .as_folds(folds, nrow(Y))
-    train.folds = folds$train
-    nfolds = folds$nfolds
+  restore <- .rng_restorer(folds, seed)
+  on.exit(restore(), add = TRUE)
+
+  if (is.null(folds)) {
+    set.seed(seed)
+    folds = caret::createFolds(1:nrow(Y), k = nfolds, returnTrain = T)
   }
-  pred = matrix(ncol = ncol(Y),
-                nrow = nrow(Y))
+  folds = .as_folds(folds, nrow(Y))
+  train.folds = folds$train
+  nfolds = folds$nfolds
 
-  # spls::cv.spls and spls::spls, reproduced exactly in .cv_spls and
-  # .spls_fit (see spls_fast.R)
   Ym = as.matrix(Y)
+  tune <- function(X, Y, foldid) {
+    .cv_spls(X, Y, K = seq_len(min(ncol(Y), 3)),
+             eta = seq(.1,.9,.1), foldid = foldid)
+  }
+  fit_with <- function(opt, X, Y) {
+    .spls_fit(.spls_prep(X, Y), K = opt$K.opt, eta = opt$eta.opt)
+  }
+  # Tune on the folds that score the model. The seed is reset so that what
+  # follows sees the same RNG whether the folds were drawn or supplied.
   set.seed(seed)
-  max_K = min(ncol(Y),3)
-  opt_model = .cv_spls(x = X,
-                       y = Ym,
-                       fold = nfolds,
-                       K = c(1:max_K),
-                       eta = seq(.1,.9,.1))
-
-  model_out = .spls_fit(.spls_prep(X, Ym),
-                        K = opt_model$K.opt,
-                        eta = opt_model$eta.opt)
+  opt_model = tune(X, Ym, folds$foldid)
+  model_out = fit_with(opt_model, X, Ym)
   coef_mat = model_out$betahat
+  unconverged = opt_model$unconverged + model_out$unconverged
 
-  nested <- .nesting_on()
+  nested <- .cv_nested(cv_mode)
   if (nested) {
     # K and eta chosen on each fold's training samples (see nested_cv.R)
     refit <- function(X.tr, Y.tr, foldid, s) {
       set.seed(s)
-      opt <- .cv_spls(x = X.tr, y = Y.tr, fold = max(foldid),
-                      K = seq_len(min(max_K, ncol(X.tr))),
-                      eta = seq(.1,.9,.1), foldid = foldid)
-      .spls_fit(.spls_prep(X.tr, Y.tr), K = opt$K.opt,
-                eta = opt$eta.opt)$betahat
+      opt <- tune(X.tr, Y.tr, foldid)
+      fit <- fit_with(opt, X.tr, Y.tr)
+      .spls_warn(opt$unconverged + fit$unconverged)
+      fit$betahat
     }
     pred = .nested_cv_pred(X, Ym, train.folds, refit, seed,
                            par = par, n.cores = n.cores)
   } else {
-    # Define fold worker function
     run_fold <- function(tr) {
-      Y.tr = Ym[train.folds[[tr]], , drop = FALSE]
-      X.tr = X[train.folds[[tr]],]
-      test_idx = setdiff(1:nrow(Y), train.folds[[tr]])
-      X.test = X[test_idx,]
-      www = which(apply(X.tr,2,sd) != 0 &
-                    apply(X.test,2,sd) != 0)
-      X.tr = X.tr[,www]
-      X.test = X.test[,www]
-
-      fit <- .spls_fit(.spls_prep(X.tr, Y.tr),
-                       K = opt_model$K.opt,
-                       eta = opt_model$eta.opt)
-
-      # predict.spls: centre the selected columns of the new data
-      A = fit$A
-      newx = scale(X.test[, A, drop = FALSE], fit$meanx[A], rep(1, length(A)))
-      preds = newx %*% fit$betahat[A, , drop = FALSE] +
-        matrix(1, nrow(newx), 1) %*% fit$mu
-      list(test_idx = test_idx, preds = preds)
+      fit_with(opt_model, X[tr, , drop = FALSE], Ym[tr, , drop = FALSE])
     }
-
-    # Run CV folds (parallel or sequential)
-    if (par && !is.null(n.cores) && n.cores > 1) {
-      fold_results <- .mclapply_seeded(1:nfolds, run_fold,
-                                       mc.cores = min(n.cores, nfolds),
-                                       seed = seed)
+    fits <- if (par && !is.null(n.cores) && n.cores > 1) {
+      .mclapply_seeded(train.folds, run_fold,
+                       mc.cores = min(n.cores, nfolds), seed = seed)
     } else {
-      fold_results <- lapply(1:nfolds, run_fold)
+      lapply(train.folds, run_fold)
     }
 
-    # Aggregate predictions
-    for (fr in fold_results) {
-      pred[fr$test_idx,] <- fr$preds
+    pred = matrix(ncol = ncol(Y), nrow = nrow(Y))
+    for (k in seq_along(fits)) {
+      test_idx = setdiff(1:nrow(Y), train.folds[[k]])
+      pred[test_idx,] = sweep(X[test_idx, , drop = FALSE] %*% fits[[k]]$betahat,
+                              2, fits[[k]]$intercept, "+")
+      unconverged = unconverged + fits[[k]]$unconverged
     }
   }
-  r2.vec = unlist(sapply(1:ncol(Y),calc.r2,Y,pred)[1,])
-  P = sapply(1:ncol(Y),function(x){
-    cor.test(Y[,x], pred[,x])$p.value
-  })
+  .spls_warn(unconverged)
 
   # Build output using isotwas_model class
   transcripts <- list()
   for (i in 1:ncol(Y)){
     tx_name <- colnames(Y)[i]
+    scored <- .score_r2(Ym[, i], pred[, i])
     weights <- tibble::tibble(
-      SNP = colnames(X),
+      SNP = snp_names,
       Weight = coef_mat[, i]
     )
     weights <- subset(weights, Weight != 0)
@@ -151,8 +135,8 @@ multivariate_spls <- function(X,
     transcripts[[tx_name]] <- create_transcript_model(
       transcript_id = tx_name,
       weights = weights,
-      r2 = r2.vec[i],
-      pvalue = P[i],
+      r2 = scored$R2,
+      pvalue = scored$P,
       predicted = pred[, i]
     )
   }
@@ -164,9 +148,10 @@ multivariate_spls <- function(X,
     n_snps = ncol(X)
   )
   result$coef <- matrix(coef_mat, ncol = ncol(Y),
-                        dimnames = list(colnames(X), colnames(Y)))
+                        dimnames = list(snp_names, colnames(Y)))
 
   result$nested_cv <- nested
+  result$cv_mode <- if (nested) "nested" else "plain"
   result <- .drop_null_fits(result, Y)
 
   return(result)

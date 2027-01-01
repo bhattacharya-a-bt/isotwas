@@ -23,7 +23,8 @@ multivariate_graph_reg(
   n.cores = NULL,
   r2_method = c("refit", "oos"),
   floor_r2 = FALSE,
-  folds = NULL
+  folds = NULL,
+  cv_mode = c("plain", "nested")
 )
 }
 \arguments{
@@ -31,21 +32,20 @@ multivariate_graph_reg(
 
 \item{Y}{matrix, matrix of isoform expression across columns (n x q)}
 
-\item{similarity_matrix}{matrix, q x q symmetric matrix of pairwise isoform
-similarities (e.g., Jaccard index of shared exons). Values should be >= 0.
-If NULL, uses identity (no graph regularization, equivalent to lasso).}
+\item{similarity_matrix}{matrix or NULL, symmetric nonnegative isoform
+similarities. NULL uses a zero Laplacian (no graph penalty).}
 
-\item{lambda1}{numeric or NULL, L1 penalty parameter. If NULL, selected by CV.}
+\item{lambda1}{numeric or NULL, fixed elastic net penalty. If NULL, selected by CV.}
 
 \item{lambda_graph}{numeric or NULL, graph penalty parameter. If NULL, selected by CV.}
 
-\item{alpha}{numeric, elastic net mixing (0 = ridge, 1 = lasso). Default 0.5.}
+\item{alpha}{numeric, elastic net mixing in [0, 1] (ridge to lasso).}
 
 \item{nlambda}{int, number of lambda1 values to try in CV}
 
 \item{nlambda_graph}{int, number of lambda_graph values to try in CV}
 
-\item{lambda_graph_seq}{numeric vector, specific lambda_graph values to try.
+\item{lambda_graph_seq}{numeric vector or NULL, specific lambda_graph values to try.
 If NULL, auto-generated.}
 
 \item{normalize_laplacian}{logical, use normalized Laplacian. Default FALSE.}
@@ -60,58 +60,43 @@ If NULL, auto-generated.}
 
 \item{par}{logical, use parallel processing. Default FALSE.}
 
-\item{n.cores}{int, number of cores for parallel processing. Default NULL (auto-detect).}
+\item{n.cores}{int or NULL, number of workers. Tuning uses one job per fold.}
 
-\item{r2_method}{character, how the cross-validated R-squared is scored:
-"refit" (the default), the adjusted R-squared of lm(obs ~ pred) that
-calc.r2() and the other methods use, or "oos", the direct out-of-sample
-R-squared 1 - SS_res/SS_tot that this method used before.
-compute_isotwas() passes "oos" under \code{r2_scale = 'legacy'}.}
+\item{r2_method}{character, "refit" (default) uses adjusted R-squared from
+lm(obs ~ pred); "oos" uses 1 - SS_res/SS_tot.}
 
 \item{floor_r2}{logical, clamp a negative R-squared to 0, as earlier
 versions did. Default FALSE.}
 
-\item{folds}{optional cross-validation folds: a list with one vector of
-training-row indices per fold, or a vector of fold labels 1..K, one per
-sample. NULL (the default) draws them from \code{seed} as before;
-compute_isotwas passes every method the same folds.}
+\item{folds}{list, int vector or NULL, training indices per fold (list) or
+one fold label (1 to K) per sample.}
+
+\item{cv_mode}{character, "plain" (default) scores held-out tuning predictions;
+"nested" retunes within each outer training set.}
 }
 \value{
-isotwas_model object containing:
-  \itemize{
-    \item transcripts: list of transcript_model objects
-    \item best_lambda1: optimal L1 penalty
-    \item best_lambda_graph: optimal graph penalty
-    \item laplacian: the Laplacian matrix used
-  }
+An isotwas_model with \code{best_lambda1}, \code{best_lambda_graph},
+  \code{laplacian} and final and CV convergence flags
+  (\code{converged}, \code{cv_converged}).
 }
 \description{
-Fits a multivariate regression model with graph Laplacian regularization.
-This method encourages isoforms that are similar (e.g., share exons) to have
-similar prediction weight vectors.
+Encourage similar SNP effects for transcripts connected in a graph.
 }
 \details{
-The optimization problem is:
-\deqn{\min_B \frac{1}{2n}||Y - XB||_F^2 + \lambda_1 ||B||_1 + \frac{\lambda_g}{2} \text{tr}(B^T B L)}
+For centered \eqn{X} and \eqn{Y}, the weights \eqn{B} minimize
+\deqn{\frac{1}{2n}\|Y-XB\|_F^2 + \lambda_1 \alpha \|B\|_1 +
+\frac{\lambda_1 (1-\alpha)}{2} \|B\|_F^2 +
+\frac{\lambda_g}{2} \mathrm{tr}(B^\top B L),}{
+||Y - X B||_F^2 / (2 n) + lambda1 alpha ||B||_1 +
+lambda1 (1 - alpha) ||B||_F^2 / 2 + lambda_graph tr(B' B L) / 2,}
+where the default Laplacian is \eqn{L = D - S} for similarity matrix
+\eqn{S} and diagonal matrix \eqn{D} of its row sums.
 
-where L is the graph Laplacian computed from the similarity matrix:
-\deqn{L = D - S}
-with D being the degree matrix (diagonal with row sums of S).
-
-The graph penalty encourages isoforms with high similarity to have similar
-coefficient vectors across SNPs.
-
-The cross-validated R-squared comes from nested cross-validation:
-  each fold chooses lambda1 and lambda_graph by cross-validation within its
-  own training samples, and predicts its held-out samples with that fit. The
-  weights are the fit to all samples.
-
-
-The similarity matrix encodes prior knowledge about isoform relationships.
-For isoform-level TWAS, this is typically derived from shared exon structure:
-isoforms sharing more exons are expected to have more similar cis-regulatory
-effects, as they share more of the same genetic signal.
-
-When par=TRUE, cross-validation is parallelized over all (lambda_graph, fold)
-combinations, providing up to nlambda_graph * nfolds parallel tasks.
+Derive similarities independently of the held-out outcomes. Each fold uses
+its own training means, optional SNP scales and automatic elastic net
+penalty scale.
+For \code{alpha <= 1e-6}, the automatic path starts at 100 times the
+mean curvature of varying SNPs. Supplied penalties stay absolute and
+must be finite and nonnegative. Empty fits and predictions without
+positive correlation receive a nominal P-value of one.
 }

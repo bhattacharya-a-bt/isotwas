@@ -7,7 +7,7 @@
 \method{summary}{isotwas_result}(object, ...)
 }
 \arguments{
-\item{object}{An isotwas_result object}
+\item{object}{isotwas_result, result to summarize}
 
 \item{...}{Additional arguments (unused)}
 }

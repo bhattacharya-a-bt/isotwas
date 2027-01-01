@@ -7,7 +7,7 @@
 get_prediction_matrix(model)
 }
 \arguments{
-\item{model}{An isotwas_model object}
+\item{model}{isotwas_model, fitted transcript models}
 }
 \value{
 A matrix with samples as rows and transcripts as columns

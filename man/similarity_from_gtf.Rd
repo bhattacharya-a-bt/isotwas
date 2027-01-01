@@ -14,8 +14,8 @@ similarity_from_gtf(
 )
 }
 \arguments{
-\item{gtf_path}{character, path to GTF file (can be gzipped), or a GRanges
-already imported from one; see Details.}
+\item{gtf_path}{character or GRanges, path to GTF file (can be gzipped) or
+annotation already imported from one; see Details.}
 
 \item{gene}{character, gene name (HGNC symbol) or Ensembl gene ID}
 
@@ -26,7 +26,7 @@ already imported from one; see Details.}
   \item "binary": 1 if any overlap, 0 otherwise
 }}
 
-\item{transcript_ids}{character vector, optional subset of transcript IDs to include.
+\item{transcript_ids}{character vector or NULL, subset of transcript IDs to include.
 If NULL, uses all transcripts for the gene.}
 
 \item{min_transcripts}{int, minimum number of transcripts required (default 2)}

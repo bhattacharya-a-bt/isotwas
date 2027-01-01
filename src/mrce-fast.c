@@ -34,9 +34,14 @@
 SEXP isotwas_blasso_fast(SEXP sB0, SEXP sS, SEXP sM, SEXP sOm, SEXP sLam,
                          SEXP sN, SEXP sTol, SEXP sMaxit)
 {
-    const int *dim = INTEGER(getAttrib(sB0, R_DimSymbol));
-    const int p = dim[0], q = dim[1];
+    if (!isMatrix(sB0) || !isMatrix(sOm)) error("B0 and Om must be matrices");
+    const int p = nrows(sB0), q = ncols(sB0);
     const size_t P = (size_t) p, Q = (size_t) q;
+    if (!isReal(sB0) || !isReal(sS) || !isReal(sM) || !isReal(sOm) || !isReal(sLam) ||
+        (size_t) xlength(sS) != P * P || (size_t) xlength(sM) != P * Q ||
+        (size_t) xlength(sLam) != P * Q || nrows(sOm) != q || ncols(sOm) != q)
+        error("MRCE inputs have inconsistent dimensions or types");
+    if (!(asReal(sN) > 0.0)) error("n must be positive");
     const double *S = REAL(sS), *M = REAL(sM), *Om = REAL(sOm);
     const double *lam = REAL(sLam);
     const double n = asReal(sN), tol = asReal(sTol);
@@ -72,13 +77,10 @@ SEXP isotwas_blasso_fast(SEXP sB0, SEXP sS, SEXP sM, SEXP sOm, SEXP sLam,
                 for (int b = 0; b < q; b++) us += U[r + P * b] * Om[c + Q * b];
                 const double soft = M[rc] - us + srr * omcc * B[rc];
 
-                double H = soft, AH = fabs(H), tmp = AH - lam[rc], bnew = 0.0;
-                if (tmp > 0.0) {
-                    if (H > 0.0) bnew = tmp;
-                    else if (H < 0.0) bnew = -tmp;
-                    else bnew = 0.0;
-                }
-                bnew = bnew / (srr * omcc);
+                /* a constant SNP or response has no curvature: weight 0 */
+                const double denom = srr * omcc, tmp = fabs(soft) - lam[rc];
+                const double bnew =
+                    (tmp > 0.0 && denom > 0.0) ? copysign(tmp, soft) / denom : 0.0;
                 if (bnew != B[rc]) {
                     const double old = B[rc];
                     const double thisdiff = old - bnew;

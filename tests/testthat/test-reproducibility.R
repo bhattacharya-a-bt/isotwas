@@ -2,6 +2,21 @@
 # regardless of how many cores it was given. Tests use at most 2 cores, the
 # limit R CMD check --as-cran enforces.
 
+test_that("inline simulations draw from the caller's stream before fitting", {
+    d <- withr::with_seed(18, mk_xy(n = 60, p = 10, q = 2))
+    simulate <- function() d$Y + stats::rnorm(length(d$Y))
+    for (fit in list(univariate_blup, multivariate_sgl, multivariate_mtlasso)) {
+        expected <- withr::with_seed(42, {
+            y <- simulate()
+            list(fit(d$X, y, seed = 7), stats::runif(3))
+        })
+        actual <- withr::with_seed(42, {
+            list(fit(d$X, simulate(), seed = 7), stats::runif(3))
+        })
+        expect_identical(actual, expected)
+    }
+})
+
 test_that(".mclapply_seeded is reproducible and independent of core count", {
 
     skip_on_os("windows")   # mclapply is fork-based

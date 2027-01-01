@@ -4,8 +4,8 @@
 #' gene based on shared exon structure. This matrix can be used with
 #' \code{\link{multivariate_graph_reg}} for graph-regularized prediction.
 #'
-#' @param gtf_path character, path to GTF file (can be gzipped), or a GRanges
-#'   already imported from one; see Details.
+#' @param gtf_path character or GRanges, path to GTF file (can be gzipped) or
+#'   annotation already imported from one; see Details.
 #' @param gene character, gene name (HGNC symbol) or Ensembl gene ID
 #' @param method character, similarity method:
 #'   \itemize{
@@ -13,7 +13,7 @@
 #'     \item "overlap_coef": Overlap coefficient = overlap / min(length_i, length_j)
 #'     \item "binary": 1 if any overlap, 0 otherwise
 #'   }
-#' @param transcript_ids character vector, optional subset of transcript IDs to include.
+#' @param transcript_ids character vector or NULL, subset of transcript IDs to include.
 #'   If NULL, uses all transcripts for the gene.
 #' @param min_transcripts int, minimum number of transcripts required (default 2)
 #' @param verbose logical, print progress messages
@@ -255,8 +255,8 @@ similarity_from_gtf <- function(gtf_path,
 #' returns the corresponding submatrix. Useful when Y matrix has fewer
 #' transcripts than the full gene.
 #'
-#' @param sim_result result from \code{\link{similarity_from_gtf}}
-#' @param transcript_ids character vector of transcript IDs to subset
+#' @param sim_result list, result from \code{\link{similarity_from_gtf}}
+#' @param transcript_ids character vector, transcript IDs to subset
 #' @param match_without_version logical, try matching without version numbers
 #'
 #' @return subsetted similarity matrix

@@ -2,19 +2,38 @@
 % Please edit documentation in R/p_confirm.R
 \name{p_confirm}
 \alias{p_confirm}
-\title{Compute confirmation P-value for one gene}
+\title{Confirm isoform associations within one selected gene}
 \usage{
 p_confirm(p, alpha = 0.05)
 }
 \arguments{
-\item{p}{numeric, vector of TWAS P-values for all isoforms of one gene}
+\item{p}{numeric vector, P-values for all tested isoforms of one gene.}
 
-\item{alpha}{numeric, significance level}
+\item{alpha}{numeric, confirmation threshold.}
 }
 \value{
-confirmation adjusted P-values for all isoforms of one gene
+Adjusted P-values in input order. Values above \code{alpha} become one.
 }
 \description{
-The function runs a modified version of Shaffer's MSRB procedure
-to control family-wise error rate for a given gene
+Adjust transcript P-values with a modified Shaffer procedure after the gene
+has passed screening.
+}
+\details{
+For \eqn{n > 1} isoforms, the ordered P-values are multiplied by
+\eqn{n-1, n-1, n-2, \ldots, 1}, capped at one and made nondecreasing. The
+first multiplier assumes at least one associated isoform. If all nulls
+hold, selection itself counts as a stagewise error. Used alone, the
+adjustment does not generally control the family-wise error rate.
+A selected gene's only isoform gets an adjusted P-value of zero, because
+the screen already tested it.
+
+After Benjamini--Hochberg screening at level \eqn{a}, use \eqn{a R/G}
+for each of the \eqn{R} selected genes among \eqn{G} tested. Skip this
+step if none pass. The stagewise error fraction counts selected genes with
+a false screen or any false confirmation among all selected genes. Control
+of its expectation assumes valid screens and true-null P-values and, for
+the standard argument, independence across genes.
+}
+\examples{
+p_confirm(c(tx1 = 0.001, tx2 = 0.02, tx3 = 0.5))
 }

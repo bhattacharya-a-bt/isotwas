@@ -36,7 +36,8 @@ compute_fixed_precomputed(
 
 \item{lam2}{numeric, lambda penalty for LASSO}
 
-\item{Omega}{matrix, precision matrix of Y}
+\item{Omega}{matrix, symmetric precision used to compute \code{xtyom}
+and \code{tolmult}}
 
 \item{tol.in}{numeric, tolerance for objective difference}
 

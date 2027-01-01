@@ -7,9 +7,9 @@
 get_weight_matrix(model, snps = NULL)
 }
 \arguments{
-\item{model}{An isotwas_model object}
+\item{model}{isotwas_model, fitted transcript models}
 
-\item{snps}{Optional character vector of SNP names to include (default: all)}
+\item{snps}{character vector or NULL, SNP names to include (default: all)}
 }
 \value{
 A matrix with SNPs as rows and transcripts as columns

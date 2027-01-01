@@ -7,9 +7,9 @@
 .convert_model_for_burden(mod, featureName = "Feature")
 }
 \arguments{
-\item{mod}{Model object (various formats supported)}
+\item{mod}{list, data frame or isotwas_model, transcript weights to convert.}
 
-\item{featureName}{Column name for feature/transcript ID}
+\item{featureName}{character, column name for the transcript ID.}
 }
 \value{
 data.frame in legacy format

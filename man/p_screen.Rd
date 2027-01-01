@@ -2,19 +2,36 @@
 % Please edit documentation in R/p_screen.R
 \name{p_screen}
 \alias{p_screen}
-\title{Compute screening P-value for one gene}
+\title{Screen one gene for isoform associations}
 \usage{
 p_screen(teststat, mode = "P")
 }
 \arguments{
-\item{teststat}{numeric, vector of TWAS Z-scores or P-values}
+\item{teststat}{numeric vector, transcript P-values or signed Z-scores.}
 
-\item{mode}{character, is the teststat Z-scores or P-values?}
+\item{mode}{character, input type: \code{"P"} or \code{"Z"}.}
 }
 \value{
-screen P-value for one gene
+One gene-level P-value.
 }
 \description{
-The function runs a modified version of P_ACT to test
-hypothesis of at least one gene-transcript association
+Combine transcript tests of the joint null that no isoform is associated,
+using the aggregated Cauchy association test in \code{\link[ACAT]{ACAT}}.
+}
+\details{
+Z-scores are converted to two-sided P-values. ACAT averages Cauchy
+transforms of the P-values with equal weights and does not use the
+correlation between transcripts.
+
+The Cauchy reference distribution is exact for independent uniform null
+P-values. With correlated transcript tests the tail approximation can
+yield more false positives than expected at thresholds such as 0.05.
+
+Avoid rounding small P-values to zero or large ones to one, since these
+endpoints can dominate the result. ACAT rejects inputs containing both.
+}
+\examples{
+p_screen(c(0.03, 0.4))
+p_screen(c(-2.2, 0.8), mode = "Z")
+
 }

@@ -355,7 +355,8 @@ NULL
     lambda <- full$lambda
     nz <- sapply(stats::predict(full, type = "nonzero"), length)
     outlist <- if (n.cores > 1) {
-        parallel::mclapply(seq_len(nfolds), fit_one, mc.cores = n.cores)
+        .check_jobs(parallel::mclapply(seq_len(nfolds), fit_one,
+                                       mc.cores = n.cores))
     } else {
         lapply(seq_len(nfolds), fit_one)
     }
